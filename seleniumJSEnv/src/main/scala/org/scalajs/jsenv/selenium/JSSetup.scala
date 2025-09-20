@@ -50,6 +50,17 @@ private[selenium] object JSSetup {
      |    errors.push(e.message)
      |  });
      |
+     |  // Capture unhandled promise rejections as errors as well
+     |  window.addEventListener('unhandledrejection', function(e) {
+     |    try {
+     |      var reason = e && e.reason;
+     |      var msg = reason && (reason.message || reason.toString()) || 'Unhandled promise rejection';
+     |      errors.push(msg);
+     |    } catch (_) {
+     |      // ignore
+     |    }
+     |  });
+     |
      |  if ($enableCom) {
      |    this.scalajsCom = {
      |      init: function(onMsg) {
