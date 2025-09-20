@@ -61,9 +61,9 @@ lazy val seleniumJSEnv: Project = project.
          * guava stuff which in turn makes selenium fail.
          */
         "org.seleniumhq.selenium" % "selenium-java" % "4.35.0",
-        "org.scala-js" %% "scalajs-js-envs" % "1.1.0",
+        "org.scala-js" %% "scalajs-js-envs" % "1.4.0",
         "com.google.jimfs" % "jimfs" % "1.3.1",
-        "org.scala-js" %% "scalajs-js-envs-test-kit" % "1.1.0" % Test,
+        "org.scala-js" %% "scalajs-js-envs-test-kit" % "1.4.0" % Test,
         "com.novocode" % "junit-interface" % "0.11" % Test,
     ),
 
