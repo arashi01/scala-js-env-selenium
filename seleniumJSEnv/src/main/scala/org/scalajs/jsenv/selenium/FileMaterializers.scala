@@ -1,9 +1,8 @@
 package org.scalajs.jsenv.selenium
 
-import java.io._
-import java.nio.file._
 import java.net._
-import java.util.Arrays
+import java.nio.file._
+import java.util
 
 private[selenium] sealed abstract class FileMaterializer {
   private val tmpSuffixRE = """[a-zA-Z0-9-_.]*$""".r
@@ -18,7 +17,7 @@ private[selenium] sealed abstract class FileMaterializer {
 
   final def materialize(name: String, content: String): URL = {
     val tmp = newTmp(name)
-    Files.write(tmp, Arrays.asList(content))
+    Files.write(tmp, util.Arrays.asList(content))
     toURL(tmp)
   }
 
@@ -38,18 +37,8 @@ private[selenium] sealed abstract class FileMaterializer {
   protected def toURL(file: Path): URL
 }
 
-object FileMaterializer {
-  import SeleniumJSEnv.Config.Materialization
-  def apply(m: Materialization): FileMaterializer = m match {
-    case Materialization.Temp =>
-      new TempDirFileMaterializer
 
-    case Materialization.Server(contentDir, webRoot) =>
-      new ServerDirFileMaterializer(contentDir, webRoot)
-  }
-}
-
-/** materializes virtual files in a temp directory (uses file:// schema). */
+/** materialises virtual files in a temp directory (uses file:// schema). */
 private class TempDirFileMaterializer extends FileMaterializer {
   override def materialize(path: Path): URL = {
     try {
@@ -60,15 +49,14 @@ private class TempDirFileMaterializer extends FileMaterializer {
     }
   }
 
-  protected def createTmp(suffix: String) = Files.createTempFile(null, suffix)
+  protected def createTmp(suffix: String): Path = Files.createTempFile(null, suffix)
   protected def toURL(file: Path): URL = file.toUri.toURL
 }
 
-private class ServerDirFileMaterializer(contentDir: Path, webRoot: URL)
-    extends FileMaterializer {
+private class ServerDirFileMaterializer(contentDir: Path, webRoot: URL) extends FileMaterializer {
   Files.createDirectories(contentDir)
 
-  protected def createTmp(suffix: String) =
+  protected def createTmp(suffix: String): Path =
     Files.createTempFile(contentDir, null, suffix)
 
   protected def toURL(file: Path): URL = {

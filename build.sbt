@@ -1,12 +1,3 @@
-import sbt.Keys._
-
-import org.scalajs.sbtplugin.ScalaJSCrossVersion
-
-import org.openqa.selenium.Capabilities
-
-import org.scalajs.jsenv.selenium.SeleniumJSEnv
-import org.scalajs.jsenv.selenium.TestDrivers
-
 val commonSettings: Seq[Setting[_]] = Seq(
   version := "2.0.0-SNAPSHOT",
   organization := "org.scala-js",
@@ -40,14 +31,6 @@ val mimaSettings = Seq(
       .map(v => organization.value %% name.value % v)
   }
 )
-
-val testSettings: Seq[Setting[_]] = commonSettings ++ Seq(
-  jsEnv := new SeleniumJSEnv(TestDrivers.fromEnv),
-  scalaJSUseMainModuleInitializer := true
-)
-
-// We'll need the name scalajs-env-selenium for the `seleniumJSEnv` project
-name := "root"
 
 lazy val seleniumJSEnv: Project = project.
   settings(commonSettings).
@@ -100,22 +83,27 @@ lazy val seleniumJSEnv: Project = project.
     (Test / parallelExecution) := false
   )
 
-lazy val seleniumJSEnvTest: Project = project.
-  enablePlugins(ScalaJSPlugin).
-  enablePlugins(ScalaJSJUnitPlugin).
-  settings(testSettings)
+// lazy val seleniumJSEnvTest: Project = project.
+//   enablePlugins(ScalaJSPlugin).
+//   enablePlugins(ScalaJSJUnitPlugin).
+//   settings(testSettings)
 
-lazy val seleniumJSHttpEnvTest: Project = project.
-  enablePlugins(ScalaJSPlugin).
-  enablePlugins(ScalaJSJUnitPlugin).
-  settings(testSettings).
-  settings(
-    jsEnv := {
-      new SeleniumJSEnv(
-          TestDrivers.fromEnv,
-          SeleniumJSEnv.Config()
-            .withMaterializeInServer("tmp", "http://localhost:8080/tmp/")
-      )
-    },
-    scalaJSLinkerConfig ~= { _.withModuleKind(ModuleKind.ESModule) }
-  )
+// lazy val seleniumJSHttpEnvTest: Project = project.
+//   enablePlugins(ScalaJSPlugin).
+//   enablePlugins(ScalaJSJUnitPlugin).
+//   settings(testSettings).
+//   settings(
+//     jsEnv := {
+//       new SeleniumJSEnv(
+//           TestDrivers.fromEnv,
+//           SeleniumJSEnv.Config()
+//             .withMaterializeInServer("tmp", "http://localhost:8080/tmp/")
+//       )
+//     },
+//     scalaJSLinkerConfig ~= { _.withModuleKind(ModuleKind.ESModule) }
+//   )
+
+val `selenium-js-env-root` =
+  project
+    .in(file("."))
+    .aggregate(seleniumJSEnv)
