@@ -4,30 +4,27 @@ import org.openqa.selenium._
 import org.scalajs.jsenv._
 
 import java.nio.file.Path
-import java.util.concurrent.{ConcurrentLinkedQueue, Executors, TimeUnit}
+import java.util.concurrent.{ConcurrentLinkedQueue, ExecutorService, Executors, TimeUnit}
 import scala.annotation.tailrec
-import scala.concurrent._
+import scala.concurrent.{ExecutionContext, ExecutionContextExecutorService, Future}
+import scala.concurrent.blocking
 import scala.util.{Try, Success, Failure}
 import scala.util.control.NonFatal
 import scala.collection.JavaConverters._
 
 private object SeleniumRun {
-  // Shared thread pool and execution context for polling runs
-  private val threadCounter = new java.util.concurrent.atomic.AtomicInteger(0)
-  private val sharedExecutor = Executors.newCachedThreadPool((r: Runnable) => {
-    val t = new Thread(r, s"selenium-jsenv-poll-${threadCounter.incrementAndGet()}")
-    t.setDaemon(true)
-    t
-  })
-  private implicit val sharedEc: ExecutionContextExecutor = ExecutionContext.fromExecutor(sharedExecutor)
+  private val pollingThreadCounter = new java.util.concurrent.atomic.AtomicInteger(0)
 
-  // Ensure the shared executor is shut down on JVM exit
-  Runtime.getRuntime.addShutdownHook(new Thread(() => {
-    Try {
-      sharedExecutor.shutdown()
-      if (!sharedExecutor.awaitTermination(5, TimeUnit.SECONDS)) sharedExecutor.shutdownNow()
-    } // Ignore any failures during shutdown
-  }))
+  private val callbackEc: ExecutionContext = ExecutionContext.global
+  private val newline: String = System.lineSeparator()
+
+  private def newPollingExecutor(): ExecutorService =
+    Executors.newSingleThreadExecutor { runnable: Runnable =>
+      val threadId = pollingThreadCounter.incrementAndGet()
+      val thread = new Thread(runnable, s"selenium-jsenv-run-$threadId")
+      thread.setDaemon(true)
+      thread
+    }
 
   object Registry {
     private val runs = new java.util.concurrent.ConcurrentHashMap[BaseRun, java.lang.Boolean]()
@@ -51,16 +48,42 @@ private object SeleniumRun {
     .supportsEnv()
 
   def start(config: SeleniumConfig, input: Seq[Input], runConfig: RunConfig): JSRun =
-    startInternal(config, input, runConfig, enableCom = false)((d, s, m, svr) => new BaseRun(d, config, s, m, svr), JSRun.failed)
+    startInternal(config, input, runConfig, enableCom = false)(
+      (driver, streams, materializer, server, executor) =>
+        new BaseRun(driver, config, streams, materializer, server, executor),
+      JSRun.failed _
+    )
 
   def startWithCom(config: SeleniumConfig, input: Seq[Input], runConfig: RunConfig, onMessage: String => Unit): JSComRun =
-    startInternal(config, input, runConfig, enableCom = true)((d, s, m, svr) => new ComRun(d, config, s, m, svr, onMessage), JSComRun.failed)
+    startInternal(config, input, runConfig, enableCom = true)(
+      (driver, streams, materializer, server, executor) =>
+        new ComRun(driver, config, streams, materializer, server, onMessage, executor),
+      JSComRun.failed _
+    )
 
-  private type Ctor[T] = (WebDriver with JavascriptExecutor, OutputStreams.Streams, FileMaterializer, Option[DevServer]) => T
+  private type Ctor[T] = (WebDriver with JavascriptExecutor,
+                          OutputStreams.Streams,
+                          FileMaterializer,
+                          Option[DevServer],
+                          ExecutionContextExecutorService) => T
 
   private def startInternal[T](config: SeleniumConfig, input: Seq[Input], runConfig: RunConfig, enableCom: Boolean)(
     newRun: Ctor[T], failed: Throwable => T): T = {
     validator.validate(runConfig)
+
+    var driverOpt = Option.empty[WebDriver with JavascriptExecutor]
+    var materializerOpt = Option.empty[FileMaterializer]
+    var devServerHandleOpt = Option.empty[DevServerManager.Handle]
+    var streamsOpt = Option.empty[OutputStreams.Streams]
+    var pollingEcOpt = Option.empty[ExecutionContextExecutorService]
+
+    def cleanupOnFailure(): Unit = {
+      streamsOpt.foreach(streams => Try(streams.close()))
+      driverOpt.foreach(driver => Try(driver.quit()))
+      materializerOpt.foreach(mat => Try(mat.close()))
+      devServerHandleOpt.foreach(handle => Try(handle.close()))
+      pollingEcOpt.foreach(exec => shutdownExecutor(exec))
+    }
 
     Try {
       // Merge run-scoped aspects (env & logger) into a per-run effective config
@@ -85,9 +108,14 @@ private object SeleniumRun {
       val devServerOpt = if (effectiveConfig.moduleConfig.enableServer) {
         val outputDir = input.collectFirst { case Input.Script(path) => path.getParent; case Input.ESModule(path) => path.getParent }
           .getOrElse(java.nio.file.Paths.get("."))
-        val server = new DevServer(outputDir, effectiveConfig.moduleConfig.nodeModulesPath, effectiveConfig.moduleConfig.serverPort)
-        server.start()
-        Some(server)
+        val handle = DevServerManager.start(
+          outputDir,
+          effectiveConfig.moduleConfig.nodeModulesPath,
+          effectiveConfig.moduleConfig.serverPort,
+          effectiveConfig.logger
+        )
+        devServerHandleOpt = Some(handle)
+        Some(handle.server)
       } else None
 
       val materializer: FileMaterializer = devServerOpt match {
@@ -96,6 +124,10 @@ private object SeleniumRun {
           new ServerDirFileMaterializer(server.getContentDir, webRoot)
         case None => new TempDirFileMaterializer()
       }
+      materializerOpt = Some(materializer)
+
+      val pollingEc = ExecutionContext.fromExecutorService(newPollingExecutor())
+      pollingEcOpt = Some(pollingEc)
 
       // Create setup JS and inject environment variables/init script hooks
       val setupJsScript = Input.Script(JSSetup.setupFile(enableCom))
@@ -115,6 +147,7 @@ private object SeleniumRun {
       effectiveConfig.logger.debug(s"Materialized HTML page at $page")
 
       val driver = effectiveConfig.browser.browser.createDriver(effectiveConfig.browser).asInstanceOf[WebDriver with JavascriptExecutor]
+      driverOpt = Some(driver)
       // Apply configured timeouts if possible
       Try {
         val tm = driver.manage().timeouts()
@@ -128,11 +161,16 @@ private object SeleniumRun {
       effectiveConfig.logger.info(s"Selenium navigated to test page: $page")
 
       val streams = OutputStreams.prepare(runConfig)
-      newRun(driver, streams, materializer, devServerOpt)
+      streamsOpt = Some(streams)
+      newRun(driver, streams, materializer, devServerOpt, pollingEc)
     } match {
       case Success(result) => result
-      case Failure(NonFatal(t)) => failed(t)
-      case Failure(t) => throw t // Re-throw fatal errors
+      case Failure(NonFatal(t)) =>
+        cleanupOnFailure()
+        failed(t)
+      case Failure(t) =>
+        cleanupOnFailure()
+        throw t // Re-throw fatal errors
     }
   }
 
@@ -190,39 +228,67 @@ private object SeleniumRun {
                                 cfg: SeleniumConfig,
                                 streams: OutputStreams.Streams,
                                 materializer: FileMaterializer,
-                                devServer: Option[DevServer]) extends JSRun {
+                                devServer: Option[DevServer],
+                                pollingEc: ExecutionContextExecutorService) extends JSRun {
 
-    @volatile private[this] var wantClose = false
+    private val stopFlag = new java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val intf = "this.scalajsSeleniumInternalInterface"
 
     SeleniumRun.Registry.register(this)
 
-    private val handler = Future.apply({
-      while (!isInterfaceUp() && !wantClose) Thread.sleep(50)
-      while (!wantClose) {
-        fetchAndProcess();
-        Thread.sleep(50)
-      }
-    })(sharedEc)
+    private val handler = Future {
+      waitForInterface()
+      pollLoop()
+    }(pollingEc)
 
-    val future: Future[Unit] = handler.andThen({ case _ =>
-      SeleniumRun.cleanup(driver, streams, materializer, devServer, cfg.keepAlive)
+    val future: Future[Unit] = handler.transform({ outcome: Try[Unit] =>
+      SeleniumRun.cleanup(driver, streams, materializer, devServer, cfg.keepAlive, pollingEc)
       SeleniumRun.Registry.unregister(this)
-    })(sharedEc)
+      outcome
+  })(SeleniumRun.callbackEc)
 
-    def close(): Unit = wantClose = true
+    def close(): Unit = stopFlag.set(true)
 
     protected final val COMPLETE_TOKEN = "::scalajs::complete::"
 
     protected def sendAll(): Unit = ()
 
     protected def receivedMessage(msg: String): Unit = {
-      if (msg == COMPLETE_TOKEN) wantClose = true
+      if (msg == COMPLETE_TOKEN) stopFlag.set(true)
     }
 
     private final def isInterfaceUp(): Boolean =
       driver.executeScript(s"return !!$intf;").asInstanceOf[Boolean]
+
+    private def waitForInterface(): Unit = {
+      @tailrec
+      def loop(): Unit = {
+        if (!stopFlag.get() && !isInterfaceUp()) {
+          pause()
+          loop()
+        }
+      }
+      loop()
+    }
+
+    private def pollLoop(): Unit = {
+      @tailrec
+      def iterate(): Unit = {
+        if (!stopFlag.get()) {
+          fetchAndProcess()
+          if (!stopFlag.get()) {
+            pause()
+            iterate()
+          }
+        }
+      }
+      iterate()
+    }
+
+    private def pause(): Unit = blocking {
+      try Thread.sleep(50) catch { case _: InterruptedException => () }
+    }
 
     private final def fetchAndProcess(): Unit = {
       val data = driver
@@ -231,11 +297,11 @@ private object SeleniumRun {
 
       data.get("consoleLog").forEach(consumer { msg =>
         cfg.logger.info(msg)
-        streams.out.println(msg)
+        streams.out.print(msg + newline)
       })
       data.get("consoleError").forEach(consumer { msg =>
         cfg.logger.error(msg)
-        streams.err.println(msg)
+        streams.err.print(msg + newline)
       })
       data.get("msgs").forEach(consumer(receivedMessage))
 
@@ -256,8 +322,9 @@ private object SeleniumRun {
                               streams: OutputStreams.Streams,
                               materializer: FileMaterializer,
                               devServer: Option[DevServer],
-                              onMessage: String => Unit)
-    extends BaseRun(driver, cfg, streams, materializer, devServer) with JSComRun {
+                              onMessage: String => Unit,
+                              pollingEc: ExecutionContextExecutorService)
+    extends BaseRun(driver, cfg, streams, materializer, devServer, pollingEc) with JSComRun {
 
     private[this] val sendQueue = new ConcurrentLinkedQueue[String]
 
@@ -278,11 +345,25 @@ private object SeleniumRun {
     }
   }
 
-  private def cleanup(driver: WebDriver, streams: OutputStreams.Streams, materializer: FileMaterializer, devServer: Option[DevServer], keepAlive: Boolean): Unit = {
+  private def cleanup(driver: WebDriver,
+                      streams: OutputStreams.Streams,
+                      materializer: FileMaterializer,
+                      devServer: Option[DevServer],
+                      keepAlive: Boolean,
+                      executor: ExecutionContextExecutorService): Unit = {
     streams.close()
     materializer.close()
     if (!keepAlive || !driverSessionValid(driver)) driver.quit()
     devServer.foreach(_.close())
+    shutdownExecutor(executor)
+  }
+
+  private def shutdownExecutor(executor: ExecutionContextExecutorService): Unit = {
+    Try {
+      executor.shutdown()
+      if (!executor.awaitTermination(5, TimeUnit.SECONDS)) executor.shutdownNow()
+    }
+    ()
   }
 
   private def driverSessionValid(driver: WebDriver): Boolean =

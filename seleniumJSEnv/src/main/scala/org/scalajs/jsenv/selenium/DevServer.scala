@@ -5,7 +5,6 @@ import com.sun.net.httpserver.{HttpExchange, HttpHandler, HttpServer}
 import java.net.{InetSocketAddress, URLDecoder}
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, Paths}
-import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
 import java.util.concurrent.{ExecutorService, Executors, TimeUnit}
 import scala.collection.concurrent.TrieMap
 import scala.util.Try
@@ -13,7 +12,30 @@ import scala.util.Try
 /** State management for DevServer lifecycle */
 private case class ServerState(server: HttpServer,
                                executor: ExecutorService,
+                               shutdownHook: Thread,
                                port: Int)
+
+private[selenium] object DevServer {
+  def apply(outputPath: Path,
+            nodeModulesPath: Option[Path],
+            port: Option[Int],
+            logger: Logger): DevServer =
+    new DevServer(outputPath, nodeModulesPath, port, logger)
+
+  def apply(outputPath: Path,
+            nodeModulesPath: Option[Path],
+            logger: Logger): DevServer =
+    new DevServer(outputPath, nodeModulesPath, None, logger)
+
+  def apply(outputPath: Path,
+            nodeModulesPath: Option[Path],
+            port: Option[Int]): DevServer =
+    new DevServer(outputPath, nodeModulesPath, port, Logger.Console)
+
+  def apply(outputPath: Path,
+            nodeModulesPath: Option[Path]): DevServer =
+    new DevServer(outputPath, nodeModulesPath, None, Logger.Console)
+}
 
 /** Simple, hardened static file server used for http:// materialisation.
  *
@@ -21,47 +43,58 @@ private case class ServerState(server: HttpServer,
  * directory (if provided). It protects against path traversal and makes a best
  * effort attempt to set appropriate content types for JS/JSON/importmap/HTML/etc.
  */
-private[selenium] final class DevServer(outputPath: Path,
-                                        nodeModulesPath: Option[Path],
-                                        port: Option[Int] = None) extends AutoCloseable {
+private[selenium] final class DevServer private (outputPath: Path,
+                                                 nodeModulesPath: Option[Path],
+                                                 port: Option[Int],
+                                                 logger: Logger) extends AutoCloseable {
+
+  private[this] val log: Logger = logger
 
   // Ensure directory exists before resolving
   Files.createDirectories(outputPath)
   private val outputRoot = outputPath.toRealPath()
   private val nodeModulesRoot = nodeModulesPath.map(_.toRealPath())
 
-  private val serverState = new AtomicReference[ServerState](null)
+  private val serverState = new java.util.concurrent.atomic.AtomicReference[ServerState](null)
   private val fileRegistry = TrieMap.empty[String, Path]
-  private val shutdownHookRegistered = new AtomicBoolean(false)
-  private val isShutdown = new AtomicBoolean(false)
+  private val importMapFiles = TrieMap.empty[String, Path]
 
   def start(): Int = synchronized {
-    if (isShutdown.get()) {
-      throw new IllegalStateException("DevServer has been shutdown and cannot be restarted")
-    }
-
     serverState.get() match {
       case null =>
-        val executor = Executors.newCachedThreadPool()
-        // TODO: Consider using an explicit dynamic/private port range (49152-65535) if port is None?
+        val executor = Executors.newSingleThreadExecutor { runnable =>
+          val thread = new Thread(runnable, "selenium-devserver")
+          thread.setDaemon(true)
+          thread
+        }
         val server = HttpServer.create(new InetSocketAddress(port.getOrElse(0)), 0)
         server.createContext("/", new SecureFileHandler())
         server.setExecutor(executor)
-        server.start()
 
-        val actualPort = server.getAddress.getPort
-        val state = ServerState(server, executor, actualPort)
-        serverState.set(state)
+        val shutdownHook = new Thread(() => Try(close()), "selenium-devserver-shutdown")
 
-        // Register shutdown hook for JVM exit cleanup
-        if (shutdownHookRegistered.compareAndSet(false, true)) {
-          Runtime.getRuntime.addShutdownHook(new Thread(() => {
-            Try(close()) // Ignore exceptions during shutdown FIXME
-          }))
+        try {
+          server.start()
+          Runtime.getRuntime.addShutdownHook(shutdownHook)
+
+          val actualPort = server.getAddress.getPort
+          val state = ServerState(server, executor, shutdownHook, actualPort)
+          serverState.set(state)
+          log.info(s"Embedded Selenium dev server listening on http://localhost:$actualPort")
+          actualPort
+        } catch {
+          case t: Throwable =>
+            log.error(s"Failed to start embedded Selenium dev server: ${t.getMessage}")
+            Try(server.stop(0))
+            Try {
+              executor.shutdownNow()
+              executor.awaitTermination(1, TimeUnit.SECONDS)
+            }
+            throw t
         }
-
-        actualPort
-      case state => state.port
+      case state =>
+        log.debug(s"Reusing embedded Selenium dev server on http://localhost:${state.port}")
+        state.port
     }
   }
 
@@ -70,29 +103,28 @@ private[selenium] final class DevServer(outputPath: Path,
   }
 
   override def close(): Unit = synchronized {
-    if (isShutdown.compareAndSet(false, true)) {
-      val currentState = serverState.getAndSet(null)
+    val currentState = serverState.getAndSet(null)
 
-      if (currentState != null) {
-        // Clean shutdown sequence with error isolation
-        Try(currentState.server.stop(1)) // Allow 1 second for graceful shutdown, ignore failures
+    if (currentState != null) {
+      Try(Runtime.getRuntime.removeShutdownHook(currentState.shutdownHook)).recover { case _ => () }
+      Try(currentState.server.stop(0))
 
-        Try {
-          currentState.executor.shutdown()
-          // Give executor time to shutdown gracefully
-          if (!currentState.executor.awaitTermination(2, TimeUnit.SECONDS)) {
-            currentState.executor.shutdownNow
-          }
-        } // Ignore executor shutdown failures
+      Try {
+        currentState.executor.shutdown()
+        if (!currentState.executor.awaitTermination(2, TimeUnit.SECONDS)) {
+          currentState.executor.shutdownNow()
+          currentState.executor.awaitTermination(1, TimeUnit.SECONDS)
+        }
       }
-      Try(fileRegistry.clear) // Ignore registry cleanup errors FIXME: log
+      log.info("Embedded Selenium dev server stopped")
     }
+
+    fileRegistry.clear()
+    importMapFiles.values.foreach(path => Try(Files.deleteIfExists(path)))
+    importMapFiles.clear()
   }
 
   def getPort: Int = {
-    if (isShutdown.get) {
-      throw new IllegalStateException("DevServer has been shutdown")
-    }
     serverState.get() match {
       case null => start()
       case state => state.port
@@ -100,9 +132,6 @@ private[selenium] final class DevServer(outputPath: Path,
   }
 
   def getUrl: String = {
-    if (isShutdown.get()) {
-      throw new IllegalStateException("DevServer has been shutdown")
-    }
     s"http://localhost:$getPort"
   }
 
@@ -110,22 +139,21 @@ private[selenium] final class DevServer(outputPath: Path,
 
   /** Registers a single file under a virtual path, returned as absolute URL. */
   def registerFile(path: String, file: Path): String = {
-    if (isShutdown.get()) {
-      throw new IllegalStateException("DevServer has been shutdown")
-    }
+    require(serverState.get() != null, "DevServer must be started before registering files")
     fileRegistry.put(path, file)
+    log.debug(s"Registered static asset $path -> ${file.toAbsolutePath}")
     s"$getUrl$path"
   }
 
   /** Serves the given import map JSON content under a stable path. */
   def serveImportMap(importMap: String): String = {
-    if (isShutdown.get()) {
-      throw new IllegalStateException("DevServer has been shutdown")
-    }
     val tmp = Files.createTempFile("importmap-", ".json")
     Files.write(tmp, importMap.getBytes(StandardCharsets.UTF_8))
     tmp.toFile.deleteOnExit()
-    registerFile("/__importmap.json", tmp)
+    importMapFiles.put(tmp.toString, tmp)
+    val registered = registerFile("/__importmap.json", tmp)
+    log.debug("Registered import map for Selenium dev server")
+    registered
   }
 
   private class SecureFileHandler extends HttpHandler {
@@ -166,6 +194,7 @@ private[selenium] final class DevServer(outputPath: Path,
 
       result.recover {
         case ex: Throwable =>
+          log.error(s"Unhandled error while serving request ${exchange.getRequestURI}: ${ex.getMessage}")
           Try(sendError(exchange, 500, s"Internal Server Error: ${ex.getMessage}"))
       }
 
@@ -196,12 +225,23 @@ private[selenium] final class DevServer(outputPath: Path,
         out.write(bytes)
         out.close()
       }.recover {
-        case ex => sendError(exchange, 500, s"Error serving file: ${ex.getMessage}")
+        case ex =>
+          log.error(s"Error serving $fileName: ${ex.getMessage}")
+          sendError(exchange, 500, s"Error serving file: ${ex.getMessage}")
       }
     }
 
     private def sendError(exchange: HttpExchange, code: Int, message: String): Unit = {
       Try {
+        val path = Option(exchange.getRequestURI).map(_.getPath).getOrElse("<unknown>")
+        code match {
+          case status if status >= 500 =>
+            log.error(s"[$status] $message for $path")
+          case 404 =>
+            log.debug(s"[$code] $message for $path")
+          case status =>
+            log.warn(s"[$status] $message for $path")
+        }
         val response = message.getBytes(StandardCharsets.UTF_8)
         exchange.getResponseHeaders.set("Content-Type", "text/plain; charset=utf-8")
         exchange.getResponseHeaders.set("Content-Security-Policy", "default-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:*; script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:*")

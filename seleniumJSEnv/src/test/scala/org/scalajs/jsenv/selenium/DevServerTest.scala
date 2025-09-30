@@ -15,7 +15,7 @@ class DevServerTest {
     val tempDir = Files.createTempDirectory("devserver-test")
     
     try {
-      val server = new DevServer(tempDir, None)
+  val server = DevServer(tempDir, None)
       
       // Test that server starts and gets a port
       val port = server.start()
@@ -41,7 +41,7 @@ class DevServerTest {
       val testFile = tempDir.resolve("test.js")
       Files.write(testFile, "console.log('test');".getBytes(StandardCharsets.UTF_8))
       
-      val server = new DevServer(tempDir, None)
+  val server = DevServer(tempDir, None)
       val port = server.start()
       
       // Test file serving
@@ -68,7 +68,7 @@ class DevServerTest {
     val tempDir = Files.createTempDirectory("devserver-test")
     
     try {
-      val server = new DevServer(tempDir, None)
+  val server = DevServer(tempDir, None)
       val port = server.start()
       
       val client = HttpClient.newHttpClient()
@@ -110,7 +110,7 @@ class DevServerTest {
       Files.write(htmlFile, "<html></html>".getBytes(StandardCharsets.UTF_8))
       Files.write(cssFile, "body {}".getBytes(StandardCharsets.UTF_8))
       
-      val server = new DevServer(tempDir, None)
+  val server = DevServer(tempDir, None)
       val port = server.start()
       val client = HttpClient.newHttpClient()
       
@@ -144,7 +144,7 @@ class DevServerTest {
     val tempDir = Files.createTempDirectory("devserver-test")
     
     try {
-      val server = new DevServer(tempDir, None)
+  val server = DevServer(tempDir, None)
       val port = server.start()
       
       val importMapJson = """{"imports":{"lodash":"./node_modules/lodash/lodash.js"}}"""
@@ -182,7 +182,7 @@ class DevServerTest {
       val lodashFile = lodashDir.resolve("lodash.js")
       Files.write(lodashFile, "export default {};".getBytes(StandardCharsets.UTF_8))
       
-      val server = new DevServer(tempDir, Some(nodeModules))
+  val server = DevServer(tempDir, Some(nodeModules))
       val port = server.start()
       
       val client = HttpClient.newHttpClient()
@@ -212,7 +212,7 @@ class DevServerTest {
       val externalFile = Files.createTempFile("external", ".js")
       Files.write(externalFile, "console.log('external');".getBytes(StandardCharsets.UTF_8))
       
-      val server = new DevServer(tempDir, None)
+  val server = DevServer(tempDir, None)
       val port = server.start()
       
       // Register the external file
@@ -241,7 +241,7 @@ class DevServerTest {
     val tempDir = Files.createTempDirectory("devserver-test")
     
     try {
-      val server = new DevServer(tempDir, None)
+  val server = DevServer(tempDir, None)
       val port = server.start()
       
       val client = HttpClient.newHttpClient()
@@ -268,7 +268,7 @@ class DevServerTest {
       val testFile = tempDir.resolve("test.js")
       Files.write(testFile, "console.log('test');".getBytes(StandardCharsets.UTF_8))
       
-      val server = new DevServer(tempDir, None)
+  val server = DevServer(tempDir, None)
       val port = server.start()
       
       val client = HttpClient.newHttpClient()

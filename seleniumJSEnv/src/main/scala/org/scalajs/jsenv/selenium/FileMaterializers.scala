@@ -3,6 +3,7 @@ package org.scalajs.jsenv.selenium
 import java.net._
 import java.nio.file._
 import java.util
+import scala.util.Try
 
 private[selenium] sealed abstract class FileMaterializer {
   private val tmpSuffixRE = """[a-zA-Z0-9-_.]*$""".r
@@ -22,7 +23,7 @@ private[selenium] sealed abstract class FileMaterializer {
   }
 
   final def close(): Unit = {
-    tmpFiles.foreach(Files.delete)
+    tmpFiles.foreach(f => Try(Files.delete(f)))
     tmpFiles = Nil
   }
 

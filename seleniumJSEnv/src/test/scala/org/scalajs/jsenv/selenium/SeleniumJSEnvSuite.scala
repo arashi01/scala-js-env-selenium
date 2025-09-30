@@ -11,7 +11,6 @@ import org.junit.runner.RunWith
 class SeleniumJSEnvSuite extends JSEnvSuite(
   JSEnvSuiteConfig(SeleniumJSEnvSuite.createTestEnv())
     .withSupportsCommonJSModules(false) // Selenium/browsers cannot natively execute CommonJS modules
-    .withExitJSStatement("window.__ScalaJSTestCompleted()") // Signal test completion in browser
 )
 
 object SeleniumJSEnvSuite {
