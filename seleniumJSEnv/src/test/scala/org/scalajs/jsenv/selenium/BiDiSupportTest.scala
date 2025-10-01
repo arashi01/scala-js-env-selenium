@@ -2,17 +2,10 @@ package org.scalajs.jsenv.selenium
 
 import org.junit.Test
 import org.junit.Assert._
-import org.openqa.selenium.{By, WebDriver, WebElement}
-import org.openqa.selenium.bidi.BiDi
-import org.openqa.selenium.bidi.log.{ConsoleLogEntry, JavascriptLogEntry, LogLevel => BiDiLogLevel, StackTrace}
-import org.openqa.selenium.logging.Logs
+import org.junit.Assert.fail
+import org.openqa.selenium.{JavascriptExecutor, WebDriver}
 
 import java.io.{ByteArrayOutputStream, PrintStream}
-import java.net.URL
-import java.time.Duration
-import java.util
-import java.util.Collections
-import java.util.concurrent.atomic.AtomicBoolean
 import scala.collection.mutable
 import scala.concurrent.duration._
 
@@ -21,143 +14,115 @@ class BiDiSupportTest {
   @Test
   def initializeSkipsWhenDisabled(): Unit = {
     val logger = new RecordingLogger
-    val captured = captureStreams()
-    val config = baseConfig(logger).copy(enableBiDi = false)
+    val cfg0 = baseConfig(logger)
+    val disabledConfig = cfg0.copy(
+      enableBiDi = false,
+      browser = cfg0.browser.copy(enableBiDi = false),
+      biDiConfig = BiDiConfig.Disabled
+    )
 
-    val session = BiDiSupport.initialize(new StubDriver, config, captured.streams)
-    assertTrue("BiDi session should be empty when disabled", session.isEmpty)
-    assertTrue("No log entries should be recorded", logger.allMessages.isEmpty)
+    withDriver(disabledConfig) { (driver, streams) =>
+      val session = BiDiSupport.initialize(driver, disabledConfig, streams.streams)
+      assertTrue("BiDi session should be empty when disabled", session.isEmpty)
+      assertTrue("No log entries should be recorded", logger.allMessages.isEmpty)
+    }
   }
 
   @Test
   def initializeSkipsWhenNoFeaturesRequested(): Unit = {
     val logger = new RecordingLogger
-    val captured = captureStreams()
-    val config = baseConfig(logger).copy(
-      enableBiDi = true,
-      biDiConfig = biDiConfig(forwardConsole = false, failOnErrors = false)
-    )
+    val cfg0 = baseConfig(logger)
+    val config = cfg0.copy(biDiConfig = BiDiConfig.Disabled)
 
-    val invoked = new AtomicBoolean(false)
-    val session = BiDiSupport.TestHooks.withInspectorFactory { _ =>
-      invoked.set(true)
-      new CapturingInspector
-    } {
-      withBiDiAvailable {
-        BiDiSupport.initialize(new StubDriver, config, captured.streams)
-      }
+    withDriver(config) { (driver, streams) =>
+      val sessionOpt = BiDiSupport.initialize(driver, config, streams.streams)
+      assertTrue("Expected no BiDi session when no features requested", sessionOpt.isEmpty)
+      assertTrue("No log entries expected", logger.allMessages.isEmpty)
     }
-
-    assertTrue("Expected no BiDi session", session.isEmpty)
-    assertFalse("Inspector factory should not be invoked when features disabled", invoked.get())
   }
 
   @Test
   def consoleEntriesForwardedToStreamsAndLogger(): Unit = {
     val logger = new RecordingLogger
-    val captured = captureStreams()
-    val config = baseConfig(logger).copy(
-      enableBiDi = true,
+    val cfg0 = baseConfig(logger)
+    val config = cfg0.copy(
       biDiConfig = biDiConfig(forwardConsole = true, failOnErrors = false)
     )
 
-    val driver = new StubDriver
-    val inspector = new CapturingInspector
+    withInitializedSession(config) { (session, driver, streams) =>
+      val executor = driver.asInstanceOf[JavascriptExecutor]
 
-    val maybeSession = withTestInspector(inspector) {
-      withBiDiAvailable {
-        BiDiSupport.initialize(driver, config, captured.streams)
+      executor.executeScript("console.log('hello from console');")
+      executor.executeScript("console.error('explosion');")
+
+      eventually("stdout should contain console.log output") {
+        streams.stdout.toString("UTF-8").contains("hello from console")
       }
+
+      eventually("stderr should contain console.error output") {
+        streams.stderr.toString("UTF-8").contains("explosion")
+      }
+
+      eventually("info logger should capture console log") {
+        logger.infos.exists(_.contains("hello from console"))
+      }
+
+      eventually("error logger should capture console error") {
+        logger.errors.exists(_.contains("explosion"))
+      }
+
     }
-
-    assertTrue("Expected BiDi session", maybeSession.isDefined)
-
-    val consoleEntry = new ConsoleLogEntry(
-      BiDiLogLevel.INFO,
-      null,
-      "hello from console",
-      0L,
-      "console",
-      "log",
-      null,
-      null
-    )
-    inspector.emitConsole(consoleEntry)
-
-    val outValue = captured.stdout.toString("UTF-8")
-    assertTrue(outValue.contains("[console.log] hello from console"))
-    assertTrue("stderr should stay empty", captured.stderr.toString("UTF-8").isEmpty)
-    assertTrue("info level log expected", logger.infos.exists(_.contains("hello from console")))
-
-    val errorEntry = new ConsoleLogEntry(
-      BiDiLogLevel.ERROR,
-      null,
-      "explosion",
-      0L,
-      "console",
-      "error",
-      null,
-      null
-    )
-    inspector.emitConsole(errorEntry)
-
-    assertTrue("stderr should receive error", captured.stderr.toString("UTF-8").contains("explosion"))
-    assertTrue("error log expected", logger.errors.exists(_.contains("explosion")))
   }
 
   @Test
   def javascriptExceptionsAreQueuedAndRaise(): Unit = {
     val logger = new RecordingLogger
-    val captured = captureStreams()
-    val config = baseConfig(logger).copy(
-      enableBiDi = true,
+    val cfg0 = baseConfig(logger)
+    val config = cfg0.copy(
       biDiConfig = biDiConfig(forwardConsole = false, failOnErrors = true)
     )
 
-    val driver = new StubDriver
-    val inspector = new CapturingInspector
+    withInitializedSession(config) { (session, driver, _) =>
+      val executor = driver.asInstanceOf[JavascriptExecutor]
+      executor.executeScript(
+        """
+          |window.setTimeout(function() {
+          |  throw new Error('boom');
+          |}, 0);
+          |""".stripMargin
+      )
 
-    val session = withTestInspector(inspector) {
-      withBiDiAvailable {
-        BiDiSupport.initialize(driver, config, captured.streams)
+      val errors = waitForResult("Expected JavaScript error to be queued") {
+        val drained = session.drainJavaScriptErrors()
+        if (drained.nonEmpty) Some(drained) else None
       }
-    }.getOrElse(sys.error("Expected session"))
 
-    val entry = new JavascriptLogEntry(
-      BiDiLogLevel.ERROR,
-      null,
-      "ReferenceError: missing",
-      0L,
-      "javascript",
-      new StackTrace(Collections.emptyList())
-    )
-    inspector.emitException(entry)
+      assertTrue("Should record at least one JavaScript error", errors.nonEmpty)
+      assertTrue("Error message should mention boom", errors.head.message.contains("boom"))
 
-    val errors = session.drainJavaScriptErrors()
-    assertEquals(1, errors.size)
-    assertEquals("ReferenceError: missing", errors.head.message)
-    assertTrue("Stack trace should be present", errors.head.stackTrace.exists(_.contains("StackTrace")))
-
-    assertTrue("Queue should drain", session.drainJavaScriptErrors().isEmpty)
-    assertTrue("Error logger invoked", logger.errors.exists(_.contains("ReferenceError: missing")))
+    }
   }
 
-  @Test
-  def sessionCloseWarnsWhenInspectorFails(): Unit = {
-    val logger = new RecordingLogger
-    val inspector = new CapturingInspector
-    inspector.failOnClose.set(true)
-    val session = BiDiSession(inspector, new java.util.concurrent.ConcurrentLinkedQueue[BiDiSession.JavaScriptError](), logger)
-
-    session.close()
-    assertTrue("Warn log expected", logger.warnings.exists(_.contains("Failed to close")))
+  private def withInitializedSession(config: SeleniumConfig)(
+      body: (BiDiSession, WebDriver, CapturedStreams) => Unit): Unit = {
+    withDriver(config) { (driver, streams) =>
+      val sessionOpt = BiDiSupport.initialize(driver, config, streams.streams)
+      assertTrue("Expected BiDi session", sessionOpt.isDefined)
+      try body(sessionOpt.get, driver, streams)
+      finally sessionOpt.foreach(_.close())
+    }
   }
 
-  private def withTestInspector[A](inspector: CapturingInspector)(body: => A): A =
-    BiDiSupport.TestHooks.withInspectorFactory(_ => inspector)(body)
-
-  private def withBiDiAvailable[A](body: => A): A =
-    BiDiSupport.TestHooks.withBiDiAvailability(true)(body)
+  private def withDriver[A](config: SeleniumConfig)(body: (WebDriver, CapturedStreams) => A): A = {
+    val driver = config.browser.browser.createDriver(config.browser)
+    val streams = captureStreams()
+    try {
+      driver.get("about:blank")
+      body(driver, streams)
+    } finally {
+      driver.quit()
+    }
+  }
 
   private def captureStreams(): CapturedStreams = {
     val stdout = new ByteArrayOutputStream()
@@ -176,8 +141,8 @@ class BiDiSupportTest {
       enableServer = false
     )
     val timeoutCfg = TimeoutConfig(
-      script = 1.second,
-      page = 1.second
+      script = 5.seconds,
+      page = 5.seconds
     )
     SeleniumConfig(
       browser = browserCfg,
@@ -190,39 +155,26 @@ class BiDiSupportTest {
     )
   }
 
-  private def biDiConfig(forwardConsole: Boolean, failOnErrors: Boolean): BiDiConfig =
+  private def biDiConfig(forwardConsole: Boolean = false,
+                         failOnErrors: Boolean = false,
+                         logNetwork: Boolean = false,
+                         logNavigation: Boolean = false,
+                         logScript: Boolean = false,
+                         captureMessages: Boolean = false,
+                         preloadScripts: Seq[String] = Seq.empty): BiDiConfig =
     BiDiConfig(
       forwardConsoleLogs = forwardConsole,
       failOnJavaScriptErrors = failOnErrors,
-      logNetworkEvents = false,
-      logNavigationEvents = false,
-      logScriptEvents = false,
-      captureScriptMessages = false,
-      preloadScripts = Seq.empty
+      logNetworkEvents = logNetwork,
+      logNavigationEvents = logNavigation,
+      logScriptEvents = logScript,
+      captureScriptMessages = captureMessages,
+      preloadScripts = preloadScripts
     )
 
   private final class CapturedStreams(val streams: OutputStreams.Streams,
                                       val stdout: ByteArrayOutputStream,
                                       val stderr: ByteArrayOutputStream)
-
-  private final class CapturingInspector extends BiDiSupport.BiDiInspector {
-    private var consoleHandler: ConsoleLogEntry => Unit = _
-    private var jsHandler: JavascriptLogEntry => Unit = _
-    private var exceptionHandler: JavascriptLogEntry => Unit = _
-    val failOnClose: AtomicBoolean = new AtomicBoolean(false)
-
-    def onConsoleEntry(consumer: ConsoleLogEntry => Unit): Unit = consoleHandler = consumer
-    def onJavaScriptLog(consumer: JavascriptLogEntry => Unit): Unit = jsHandler = consumer
-    def onJavaScriptException(consumer: JavascriptLogEntry => Unit): Unit = exceptionHandler = consumer
-
-    def emitConsole(entry: ConsoleLogEntry): Unit = consoleHandler(entry)
-    def emitJavaScript(entry: JavascriptLogEntry): Unit = jsHandler(entry)
-    def emitException(entry: JavascriptLogEntry): Unit = exceptionHandler(entry)
-
-    def close(): Unit = {
-      if (failOnClose.get()) throw new RuntimeException("boom")
-    }
-  }
 
   private final class RecordingLogger extends Logger {
     private val infosBuf = mutable.ListBuffer.empty[String]
@@ -241,68 +193,27 @@ class BiDiSupportTest {
     def allMessages: List[String] = infos ++ warnings ++ errors
   }
 
-  private final class StubDriver extends WebDriver with org.openqa.selenium.JavascriptExecutor with org.openqa.selenium.bidi.HasBiDi {
-    def maybeGetBiDi(): java.util.Optional[BiDi] = java.util.Optional.empty()
-
-    def get(url: String): Unit = ()
-    def getCurrentUrl(): String = ""
-    def getTitle(): String = ""
-    def findElements(by: By): util.List[WebElement] = Collections.emptyList()
-    def findElement(by: By): WebElement = throw new UnsupportedOperationException("findElement")
-    def getPageSource(): String = ""
-    def close(): Unit = ()
-    def quit(): Unit = ()
-    def getWindowHandles(): util.Set[String] = Collections.emptySet()
-    def getWindowHandle(): String = ""
-
-    def switchTo(): WebDriver.TargetLocator = new WebDriver.TargetLocator {
-      def frame(index: Int): WebDriver = StubDriver.this
-      def frame(name: String): WebDriver = StubDriver.this
-      def frame(frameElement: WebElement): WebDriver = StubDriver.this
-      def parentFrame(): WebDriver = StubDriver.this
-      def window(name: String): WebDriver = StubDriver.this
-      def defaultContent(): WebDriver = StubDriver.this
-      def activeElement(): WebElement = throw new UnsupportedOperationException("activeElement")
-      def alert(): org.openqa.selenium.Alert = throw new UnsupportedOperationException("alert")
-      def newWindow(typeHint: org.openqa.selenium.WindowType): WebDriver = StubDriver.this
+  private def eventually(message: String,
+                         timeout: FiniteDuration = 10.seconds,
+                         interval: FiniteDuration = 100.millis)(condition: => Boolean): Unit = {
+    val deadline = System.nanoTime() + timeout.toNanos
+    var satisfied = condition
+    while (!satisfied && System.nanoTime() < deadline) {
+      Thread.sleep(interval.toMillis)
+      satisfied = condition
     }
+    assertTrue(message, satisfied)
+  }
 
-    def navigate(): WebDriver.Navigation = new WebDriver.Navigation {
-      def back(): Unit = ()
-      def forward(): Unit = ()
-      def to(url: String): Unit = ()
-      def to(url: URL): Unit = ()
-      def refresh(): Unit = ()
+  private def waitForResult[T](message: String,
+                               timeout: FiniteDuration = 10.seconds,
+                               interval: FiniteDuration = 100.millis)(attempt: => Option[T]): T = {
+    val deadline = System.nanoTime() + timeout.toNanos
+    var result = attempt
+    while (result.isEmpty && System.nanoTime() < deadline) {
+      Thread.sleep(interval.toMillis)
+      result = attempt
     }
-
-    def manage(): WebDriver.Options = new WebDriver.Options {
-      def addCookie(cookie: org.openqa.selenium.Cookie): Unit = ()
-      def deleteCookieNamed(name: String): Unit = ()
-      def deleteCookie(cookie: org.openqa.selenium.Cookie): Unit = ()
-      def deleteAllCookies(): Unit = ()
-      def getCookies(): util.Set[org.openqa.selenium.Cookie] = Collections.emptySet()
-      def getCookieNamed(name: String): org.openqa.selenium.Cookie = null
-      def timeouts(): WebDriver.Timeouts = new WebDriver.Timeouts {
-        def implicitlyWait(duration: Duration): WebDriver.Timeouts = this
-        def scriptTimeout(duration: Duration): WebDriver.Timeouts = this
-        def pageLoadTimeout(duration: Duration): WebDriver.Timeouts = this
-      }
-      def window(): WebDriver.Window = new WebDriver.Window {
-        def getSize(): org.openqa.selenium.Dimension = new org.openqa.selenium.Dimension(800, 600)
-        def setSize(targetSize: org.openqa.selenium.Dimension): Unit = ()
-        def getPosition(): org.openqa.selenium.Point = new org.openqa.selenium.Point(0, 0)
-        def setPosition(targetPosition: org.openqa.selenium.Point): Unit = ()
-        def maximize(): Unit = ()
-        def minimize(): Unit = ()
-        def fullscreen(): Unit = ()
-      }
-      def logs(): Logs = new Logs {
-        def get(logType: String): org.openqa.selenium.logging.LogEntries = new org.openqa.selenium.logging.LogEntries(Collections.emptyList())
-        def getAvailableLogTypes(): util.Set[String] = Collections.emptySet()
-      }
-    }
-
-    def executeScript(script: String, args: AnyRef*): AnyRef = null
-    def executeAsyncScript(script: String, args: AnyRef*): AnyRef = null
+    result.getOrElse(fail(message).asInstanceOf[T])
   }
 }

@@ -321,9 +321,11 @@ private object SeleniumRun {
         throw new JSException(s"JavaScript error: $first", None)
       }
 
-      biDiSession
-        .flatMap(session => session.drainJavaScriptErrors().headOption)
-        .foreach(error => throw new JSException(error.message, error.stackTrace))
+      biDiSession.foreach { session =>
+        session.drainScriptMessages().foreach(receivedMessage)
+        session.drainJavaScriptErrors().headOption
+          .foreach(error => throw new JSException(error.message, error.stackTrace))
+      }
       sendAll()
     }
 
