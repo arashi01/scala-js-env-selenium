@@ -105,6 +105,16 @@ class ConfigTest {
       page = 20.seconds
     )
     
+    val biDiConfig = BiDiConfig(
+      forwardConsoleLogs = true,
+      failOnJavaScriptErrors = false,
+      logNetworkEvents = true,
+      logNavigationEvents = true,
+      logScriptEvents = false,
+      captureScriptMessages = true,
+      preloadScripts = Seq("function(){return 'ok';}")
+    )
+
     val config = SeleniumConfig(
       browser = browserConfig,
       moduleConfig = moduleConfig,
@@ -112,6 +122,7 @@ class ConfigTest {
       keepAlive = true,
       enableBiDi = true,
       enableDevTools = true,
+      biDiConfig = biDiConfig,
       logLevel = LogLevel.Debug,
       environmentVariables = Map("NODE_ENV" -> "test"),
       initScript = Some("console.log('init');"),
@@ -124,6 +135,7 @@ class ConfigTest {
     assertTrue("Keep alive should be true", config.keepAlive)
     assertTrue("Enable BiDi should be true", config.enableBiDi)
     assertTrue("Enable DevTools should be true", config.enableDevTools)
+    assertEquals("BiDi config should match", biDiConfig, config.biDiConfig)
     assertEquals("Log level should match", LogLevel.Debug, config.logLevel)
     assertEquals("Environment variables should match", Map("NODE_ENV" -> "test"), config.environmentVariables)
     assertEquals("Init script should match", Some("console.log('init');"), config.initScript)

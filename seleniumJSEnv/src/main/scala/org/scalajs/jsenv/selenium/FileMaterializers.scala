@@ -3,12 +3,13 @@ package org.scalajs.jsenv.selenium
 import java.net._
 import java.nio.file._
 import java.util
+import java.util.concurrent.atomic.AtomicReference
 import scala.util.Try
 
 private[selenium] sealed abstract class FileMaterializer {
   private val tmpSuffixRE = """[a-zA-Z0-9-_.]*$""".r
 
-  private[this] var tmpFiles: List[Path] = Nil
+  private[this] val tmpFilesRef = new AtomicReference[List[Path]](Nil)
 
   def materialize(path: Path): URL = {
     val tmp = newTmp(path.toString)
@@ -23,14 +24,14 @@ private[selenium] sealed abstract class FileMaterializer {
   }
 
   final def close(): Unit = {
-    tmpFiles.foreach(f => Try(Files.delete(f)))
-    tmpFiles = Nil
+    val filesToDelete = tmpFilesRef.getAndSet(Nil)
+    filesToDelete.foreach(f => Try(Files.delete(f)))
   }
 
   private def newTmp(path: String): Path = {
     val suffix = tmpSuffixRE.findFirstIn(path).orNull
     val p = createTmp(suffix)
-    tmpFiles ::= p
+    tmpFilesRef.updateAndGet(current => p :: current)
     p
   }
 

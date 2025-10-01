@@ -5,6 +5,7 @@ import org.scalajs.jsenv._
 
 import java.nio.file.Path
 import java.util.concurrent.{ConcurrentLinkedQueue, ExecutorService, Executors, TimeUnit}
+import java.util.concurrent.atomic.AtomicReference
 import scala.annotation.tailrec
 import scala.concurrent.{ExecutionContext, ExecutionContextExecutorService, Future}
 import scala.concurrent.blocking
@@ -49,15 +50,15 @@ private object SeleniumRun {
 
   def start(config: SeleniumConfig, input: Seq[Input], runConfig: RunConfig): JSRun =
     startInternal(config, input, runConfig, enableCom = false)(
-      (driver, streams, materializer, server, executor) =>
-        new BaseRun(driver, config, streams, materializer, server, executor),
+      (driver, streams, materializer, server, biDiSession, executor) =>
+        new BaseRun(driver, config, streams, materializer, server, biDiSession, executor),
       JSRun.failed _
     )
 
   def startWithCom(config: SeleniumConfig, input: Seq[Input], runConfig: RunConfig, onMessage: String => Unit): JSComRun =
     startInternal(config, input, runConfig, enableCom = true)(
-      (driver, streams, materializer, server, executor) =>
-        new ComRun(driver, config, streams, materializer, server, onMessage, executor),
+      (driver, streams, materializer, server, biDiSession, executor) =>
+        new ComRun(driver, config, streams, materializer, server, biDiSession, onMessage, executor),
       JSComRun.failed _
     )
 
@@ -65,24 +66,28 @@ private object SeleniumRun {
                           OutputStreams.Streams,
                           FileMaterializer,
                           Option[DevServer],
+                          Option[BiDiSession],
                           ExecutionContextExecutorService) => T
 
   private def startInternal[T](config: SeleniumConfig, input: Seq[Input], runConfig: RunConfig, enableCom: Boolean)(
     newRun: Ctor[T], failed: Throwable => T): T = {
     validator.validate(runConfig)
 
-    var driverOpt = Option.empty[WebDriver with JavascriptExecutor]
-    var materializerOpt = Option.empty[FileMaterializer]
-    var devServerHandleOpt = Option.empty[DevServerManager.Handle]
-    var streamsOpt = Option.empty[OutputStreams.Streams]
-    var pollingEcOpt = Option.empty[ExecutionContextExecutorService]
+    // Thread-safe resource tracking using AtomicReference
+    val driverRef = new AtomicReference[Option[WebDriver with JavascriptExecutor]](None)
+    val materializerRef = new AtomicReference[Option[FileMaterializer]](None)
+    val devServerHandleRef = new AtomicReference[Option[DevServerManager.Handle]](None)
+    val streamsRef = new AtomicReference[Option[OutputStreams.Streams]](None)
+    val pollingEcRef = new AtomicReference[Option[ExecutionContextExecutorService]](None)
+    val biDiSessionRef = new AtomicReference[Option[BiDiSession]](None)
 
     def cleanupOnFailure(): Unit = {
-      streamsOpt.foreach(streams => Try(streams.close()))
-      driverOpt.foreach(driver => Try(driver.quit()))
-      materializerOpt.foreach(mat => Try(mat.close()))
-      devServerHandleOpt.foreach(handle => Try(handle.close()))
-      pollingEcOpt.foreach(exec => shutdownExecutor(exec))
+      biDiSessionRef.get().foreach(session => Try(session.close()))
+      streamsRef.get().foreach(streams => Try(streams.close()))
+      driverRef.get().foreach(driver => Try(driver.quit()))
+      materializerRef.get().foreach(mat => Try(mat.close()))
+      devServerHandleRef.get().foreach(handle => Try(handle.close()))
+      pollingEcRef.get().foreach(exec => shutdownExecutor(exec))
     }
 
     Try {
@@ -114,7 +119,7 @@ private object SeleniumRun {
           effectiveConfig.moduleConfig.serverPort,
           effectiveConfig.logger
         )
-        devServerHandleOpt = Some(handle)
+        devServerHandleRef.set(Some(handle))
         Some(handle.server)
       } else None
 
@@ -124,10 +129,10 @@ private object SeleniumRun {
           new ServerDirFileMaterializer(server.getContentDir, webRoot)
         case None => new TempDirFileMaterializer()
       }
-      materializerOpt = Some(materializer)
+      materializerRef.set(Some(materializer))
 
       val pollingEc = ExecutionContext.fromExecutorService(newPollingExecutor())
-      pollingEcOpt = Some(pollingEc)
+      pollingEcRef.set(Some(pollingEc))
 
       // Create setup JS and inject environment variables/init script hooks
       val setupJsScript = Input.Script(JSSetup.setupFile(enableCom))
@@ -147,7 +152,7 @@ private object SeleniumRun {
       effectiveConfig.logger.debug(s"Materialized HTML page at $page")
 
       val driver = effectiveConfig.browser.browser.createDriver(effectiveConfig.browser).asInstanceOf[WebDriver with JavascriptExecutor]
-      driverOpt = Some(driver)
+      driverRef.set(Some(driver))
       // Apply configured timeouts if possible
       Try {
         val tm = driver.manage().timeouts()
@@ -157,12 +162,16 @@ private object SeleniumRun {
           tm.implicitlyWait(java.time.Duration.ofMillis(d.toMillis))
         }
       } // Ignore timeout configuration failures
+      val streams = OutputStreams.prepare(runConfig)
+      streamsRef.set(Some(streams))
+
+      val biDiSession = BiDiSupport.initialize(driver, effectiveConfig, streams)
+      biDiSessionRef.set(biDiSession)
+
       driver.navigate().to(page)
       effectiveConfig.logger.info(s"Selenium navigated to test page: $page")
 
-      val streams = OutputStreams.prepare(runConfig)
-      streamsOpt = Some(streams)
-      newRun(driver, streams, materializer, devServerOpt, pollingEc)
+      newRun(driver, streams, materializer, devServerOpt, biDiSession, pollingEc)
     } match {
       case Success(result) => result
       case Failure(NonFatal(t)) =>
@@ -229,6 +238,7 @@ private object SeleniumRun {
                                 streams: OutputStreams.Streams,
                                 materializer: FileMaterializer,
                                 devServer: Option[DevServer],
+                                biDiSession: Option[BiDiSession],
                                 pollingEc: ExecutionContextExecutorService) extends JSRun {
 
     private val stopFlag = new java.util.concurrent.atomic.AtomicBoolean(false)
@@ -243,7 +253,7 @@ private object SeleniumRun {
     }(pollingEc)
 
     val future: Future[Unit] = handler.transform({ outcome: Try[Unit] =>
-      SeleniumRun.cleanup(driver, streams, materializer, devServer, cfg.keepAlive, pollingEc)
+      SeleniumRun.cleanup(driver, streams, materializer, devServer, biDiSession, cfg.keepAlive, pollingEc)
       SeleniumRun.Registry.unregister(this)
       outcome
   })(SeleniumRun.callbackEc)
@@ -310,6 +320,10 @@ private object SeleniumRun {
         val first = errs.get(0)
         throw new JSException(s"JavaScript error: $first", None)
       }
+
+      biDiSession
+        .flatMap(session => session.drainJavaScriptErrors().headOption)
+        .foreach(error => throw new JSException(error.message, error.stackTrace))
       sendAll()
     }
 
@@ -322,9 +336,10 @@ private object SeleniumRun {
                               streams: OutputStreams.Streams,
                               materializer: FileMaterializer,
                               devServer: Option[DevServer],
+                              biDiSession: Option[BiDiSession],
                               onMessage: String => Unit,
                               pollingEc: ExecutionContextExecutorService)
-    extends BaseRun(driver, cfg, streams, materializer, devServer, pollingEc) with JSComRun {
+    extends BaseRun(driver, cfg, streams, materializer, devServer, biDiSession, pollingEc) with JSComRun {
 
     private[this] val sendQueue = new ConcurrentLinkedQueue[String]
 
@@ -349,8 +364,10 @@ private object SeleniumRun {
                       streams: OutputStreams.Streams,
                       materializer: FileMaterializer,
                       devServer: Option[DevServer],
+                      biDiSession: Option[BiDiSession],
                       keepAlive: Boolean,
                       executor: ExecutionContextExecutorService): Unit = {
+    biDiSession.foreach(session => Try(session.close()))
     streams.close()
     materializer.close()
     if (!keepAlive || !driverSessionValid(driver)) driver.quit()

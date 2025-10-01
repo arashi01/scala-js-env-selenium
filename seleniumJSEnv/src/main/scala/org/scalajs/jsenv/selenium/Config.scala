@@ -65,6 +65,49 @@ object DriverProvider {
   final case class Custom(driverPath: Path, browserBinary: Option[Path] = None) extends DriverProvider
 }
 
+final case class BiDiConfig private (
+    forwardConsoleLogs: Boolean,
+    failOnJavaScriptErrors: Boolean,
+    logNetworkEvents: Boolean,
+    logNavigationEvents: Boolean,
+    logScriptEvents: Boolean,
+    captureScriptMessages: Boolean,
+    preloadScripts: Seq[String])
+
+object BiDiConfig {
+  private val emptyScripts: Seq[String] = Seq.empty
+
+  val Disabled: BiDiConfig = new BiDiConfig(
+    forwardConsoleLogs = false,
+    failOnJavaScriptErrors = false,
+    logNetworkEvents = false,
+    logNavigationEvents = false,
+    logScriptEvents = false,
+    captureScriptMessages = false,
+    preloadScripts = emptyScripts
+  )
+
+  def apply(
+      forwardConsoleLogs: Boolean,
+      failOnJavaScriptErrors: Boolean,
+      logNetworkEvents: Boolean,
+      logNavigationEvents: Boolean,
+      logScriptEvents: Boolean,
+      captureScriptMessages: Boolean,
+      preloadScripts: Seq[String]): BiDiConfig =
+    new BiDiConfig(
+      forwardConsoleLogs = forwardConsoleLogs,
+      failOnJavaScriptErrors = failOnJavaScriptErrors,
+      logNetworkEvents = logNetworkEvents,
+      logNavigationEvents = logNavigationEvents,
+      logScriptEvents = logScriptEvents,
+      captureScriptMessages = captureScriptMessages,
+      preloadScripts = preloadScripts
+    )
+
+  def default: BiDiConfig = Disabled
+}
+
 final case class BrowserConfig(browser: Browser,
                                headless: Boolean = false,
                                driverProvider: DriverProvider = DriverProvider.SeleniumManager,
@@ -103,6 +146,7 @@ final case class SeleniumConfig(browser: BrowserConfig,
                                 keepAlive: Boolean = false,
                                 enableBiDi: Boolean = false,
                                 enableDevTools: Boolean = false,
+                                biDiConfig: BiDiConfig = BiDiConfig.default,
                                 logLevel: LogLevel = LogLevel.Info,
                                 environmentVariables: Map[String, String] = Map.empty,
                                 initScript: Option[String] = None,
