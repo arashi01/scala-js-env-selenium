@@ -11,6 +11,7 @@ import org.openqa.selenium.bidi.script.{ChannelValue, Message, RemoteValue}
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicReference
 import java.util.function.Consumer
+import java.util.Locale
 import scala.annotation.tailrec
 import scala.collection.JavaConverters._
 import scala.util.{Failure, Success, Try}
@@ -40,32 +41,153 @@ private[selenium] object BiDiSupport {
       |}
       |""".stripMargin
 
+  private sealed trait CapabilityStatus {
+    def isSupported: Boolean
+  }
+
+  private case object CapabilitySupported extends CapabilityStatus {
+    val isSupported: Boolean = true
+  }
+
+  private final case class CapabilityPartial(note: String) extends CapabilityStatus {
+    val isSupported: Boolean = true
+  }
+
+  private final case class CapabilityUnsupported(reason: String) extends CapabilityStatus {
+    val isSupported: Boolean = false
+  }
+
+  private final case class BiDiFeatureMatrix(consoleLogs: CapabilityStatus,
+                                             javaScriptExceptions: CapabilityStatus,
+                                             networkEvents: CapabilityStatus,
+                                             navigationEvents: CapabilityStatus,
+                                             scriptEvents: CapabilityStatus,
+                                             scriptMessaging: CapabilityStatus,
+                                             preloadScripts: CapabilityStatus)
+
+  private val chromiumMatrix = BiDiFeatureMatrix(
+    consoleLogs = CapabilitySupported,
+    javaScriptExceptions = CapabilitySupported,
+    networkEvents = CapabilitySupported,
+    navigationEvents = CapabilitySupported,
+    scriptEvents = CapabilitySupported,
+    scriptMessaging = CapabilitySupported,
+    preloadScripts = CapabilitySupported
+  )
+
+  private val firefoxMatrix = BiDiFeatureMatrix(
+    consoleLogs = CapabilitySupported,
+    javaScriptExceptions = CapabilitySupported,
+    networkEvents = CapabilitySupported,
+    navigationEvents = CapabilityUnsupported("Firefox does not expose browsingContext.navigation events via Selenium's BiDi APIs yet"),
+    scriptEvents = CapabilitySupported,
+    scriptMessaging = CapabilitySupported,
+    preloadScripts = CapabilitySupported
+  )
+
+  private val safariMatrix = {
+    val message = "Safari does not have an implementation of WebDriver BiDi  is not available through Selenium"
+    BiDiFeatureMatrix(
+      consoleLogs = CapabilityUnsupported(message),
+      javaScriptExceptions = CapabilityUnsupported(message),
+      networkEvents = CapabilityUnsupported(message),
+      navigationEvents = CapabilityUnsupported(message),
+      scriptEvents = CapabilityUnsupported(message),
+      scriptMessaging = CapabilityUnsupported(message),
+      preloadScripts = CapabilityUnsupported(message)
+    )
+  }
+
+  private def capabilityMatrixFor(browserConfig: BrowserConfig): BiDiFeatureMatrix = {
+    canonicalBrowserKey(browserConfig) match {
+      case "firefox" => firefoxMatrix
+      case "safari" => safariMatrix
+      case "edge" => chromiumMatrix
+      case "chrome" => chromiumMatrix
+      case "chromium" => chromiumMatrix
+      case _ => chromiumMatrix
+    }
+  }
+
+  private def canonicalBrowserKey(browserConfig: BrowserConfig): String = {
+    val base = browserConfig.browser match {
+      case Browser.Chrome => "chrome"
+      case Browser.Edge => "edge"
+      case Browser.Firefox => "firefox"
+      case Browser.Safari => "safari"
+      case Browser.Remote(_) =>
+        browserConfig.capabilities.environment
+          .get("browserName")
+          .map(_.toLowerCase(Locale.ROOT))
+          .getOrElse("remote")
+    }
+
+    base match {
+      case "microsoftedge" | "msedge" => "edge"
+      case "googlechrome" => "chrome"
+      case other => other
+    }
+  }
+
+  private def guardFeature(requested: Boolean,
+                           status: CapabilityStatus,
+                           featureLabel: String,
+                           cfg: SeleniumConfig,
+                           browserName: String): Boolean = {
+    if (!requested) {
+      false
+    } else {
+      status match {
+        case CapabilitySupported => true
+        case CapabilityPartial(note) =>
+          cfg.logger.info(s"BiDi $featureLabel has limited support for $browserName: $note")
+          true
+        case CapabilityUnsupported(reason) =>
+          cfg.logger.warn(s"BiDi $featureLabel not supported for $browserName: $reason")
+          false
+      }
+    }
+  }
+
   private[selenium] trait BiDiInspector extends AutoCloseable {
     def onConsoleEntry(consumer: ConsoleLogEntry => Unit): Unit
+
     def onJavaScriptLog(consumer: JavascriptLogEntry => Unit): Unit
+
     def onJavaScriptException(consumer: JavascriptLogEntry => Unit): Unit
   }
 
   private[selenium] trait NetworkModule extends AutoCloseable {
     def onBeforeRequestSent(consumer: BeforeRequestSent => Unit): Unit
+
     def onResponseStarted(consumer: ResponseDetails => Unit): Unit
+
     def onResponseCompleted(consumer: ResponseDetails => Unit): Unit
+
     def onFetchError(consumer: FetchError => Unit): Unit
   }
 
   private[selenium] trait NavigationModule extends AutoCloseable {
     def onNavigationStarted(consumer: NavigationInfo => Unit): Unit
+
     def onDomContentLoaded(consumer: NavigationInfo => Unit): Unit
+
     def onBrowsingContextLoaded(consumer: NavigationInfo => Unit): Unit
+
     def onNavigationCommitted(consumer: NavigationInfo => Unit): Unit
+
     def onNavigationAborted(consumer: NavigationInfo => Unit): Unit
+
     def onNavigationFailed(consumer: NavigationInfo => Unit): Unit
   }
 
   private[selenium] trait ScriptModule extends AutoCloseable {
     def addPreloadScript(functionDeclaration: String): String
+
     def addPreloadScript(functionDeclaration: String, arguments: java.util.List[ChannelValue]): String
+
     def removePreloadScript(id: String): Unit
+
     def onMessage(consumer: Message => Unit): Unit
   }
 
@@ -186,9 +308,13 @@ private[selenium] object BiDiSupport {
     }
 
     private[selenium] def inspectorFactoryOverride: Option[WebDriver => BiDiInspector] = inspectorFactoryRef.get()
+
     private[selenium] def networkFactoryOverride: Option[WebDriver => NetworkModule] = networkFactoryRef.get()
+
     private[selenium] def navigationFactoryOverride: Option[WebDriver => NavigationModule] = navigationFactoryRef.get()
+
     private[selenium] def scriptFactoryOverride: Option[WebDriver => ScriptModule] = scriptFactoryRef.get()
+
     private[selenium] def biDiAvailabilityOverride: Option[Boolean] = availabilityOverride.get()
   }
 
@@ -203,22 +329,6 @@ private[selenium] object BiDiSupport {
 
   private def scriptModuleFor(driver: WebDriver): ScriptModule =
     TestHooks.scriptFactoryOverride.map(_(driver)).getOrElse(new SeleniumScriptModule(driver))
-
-  private def navigationEventsSupported(browserConfig: BrowserConfig): Boolean =
-    !isFirefoxBrowser(browserConfig)
-
-  private def isFirefoxBrowser(browserConfig: BrowserConfig): Boolean = {
-    def matchesFirefox(name: String): Boolean = name.equalsIgnoreCase("firefox")
-
-    browserConfig.browser match {
-      case Browser.Firefox => true
-      case Browser.Remote(_) =>
-        browserConfig.capabilities.environment.collectFirst {
-          case (key, value) if key.equalsIgnoreCase("browserName") => value
-        }.exists(matchesFirefox)
-      case _ => false
-    }
-  }
 
   private def browserDisplayName(browserConfig: BrowserConfig): String = {
     val candidate = browserConfig.capabilities.environment.collectFirst {
@@ -237,8 +347,8 @@ private[selenium] object BiDiSupport {
   }
 
   def initialize(driver: WebDriver,
-                  cfg: SeleniumConfig,
-                  streams: OutputStreams.Streams): Option[BiDiSession] = {
+                 cfg: SeleniumConfig,
+                 streams: OutputStreams.Streams): Option[BiDiSession] = {
     if (!cfg.enableBiDi) {
       cfg.logger.debug("BiDi disabled in SeleniumConfig; skipping BiDi initialisation.")
       None
@@ -292,36 +402,55 @@ private[selenium] object BiDiSupport {
       None
     } else {
       val driver = hasBiDi.asInstanceOf[WebDriver]
-      val inspector = inspectorFor(driver)
-      val errorQueue = new ConcurrentLinkedQueue[BiDiSession.JavaScriptError]()
-      val scriptQueue = new ConcurrentLinkedQueue[String]()
-      val closers = scala.collection.mutable.ListBuffer[AutoCloseable](inspector)
-      val onCloseActions = scala.collection.mutable.ListBuffer.empty[() => Unit]
+      val browserName = browserDisplayName(cfg.browser)
+      val matrix = capabilityMatrixFor(cfg.browser)
 
-      if (features.forwardConsoleLogs) {
-        inspector.onConsoleEntry(entry => forwardConsoleEntry(entry, cfg.logger, streams))
-        inspector.onJavaScriptLog(entry => forwardJavaScriptLog(entry, cfg.logger))
-      }
+      val forwardConsoleLogs = guardFeature(features.forwardConsoleLogs, matrix.consoleLogs, "console log forwarding", cfg, browserName)
+      val failOnJavaScriptErrors = guardFeature(features.failOnJavaScriptErrors, matrix.javaScriptExceptions, "JavaScript error interception", cfg, browserName)
+      val enableNetworkEvents = guardFeature(features.logNetworkEvents, matrix.networkEvents, "network event logging", cfg, browserName)
+      val enableNavigationEvents = guardFeature(features.logNavigationEvents, matrix.navigationEvents, "navigation event logging", cfg, browserName)
+      val enableScriptEvents = guardFeature(features.logScriptEvents, matrix.scriptEvents, "script event logging", cfg, browserName)
+      val enableScriptMessages = guardFeature(features.captureScriptMessages, matrix.scriptMessaging, "script message capture", cfg, browserName)
+      val preloadScriptsEnabled = guardFeature(features.preloadScripts.nonEmpty, matrix.preloadScripts, "preload scripts", cfg, browserName)
+      val userPreloadScripts = if (preloadScriptsEnabled) features.preloadScripts else Seq.empty
 
-      if (features.failOnJavaScriptErrors) {
-        inspector.onJavaScriptException(entry => handleJavaScriptException(entry, cfg.logger, errorQueue))
-      }
+      val needsScriptModule = enableScriptEvents || enableScriptMessages || userPreloadScripts.nonEmpty
+      val anyFeatureEnabled =
+        forwardConsoleLogs ||
+          failOnJavaScriptErrors ||
+          enableNetworkEvents ||
+          enableNavigationEvents ||
+          needsScriptModule
 
-      if (features.logNetworkEvents) {
-        val networkModule = networkModuleFor(driver)
-        closers += networkModule
-        networkModule.onBeforeRequestSent(event => logNetworkBeforeRequest(event, cfg.logger))
-        networkModule.onResponseStarted(event => logNetworkResponse("responseStarted", event, cfg.logger))
-        networkModule.onResponseCompleted(event => logNetworkResponse("responseCompleted", event, cfg.logger))
-        networkModule.onFetchError(event => logNetworkFetchError(event, cfg.logger))
-      }
+      if (!anyFeatureEnabled) {
+        cfg.logger.info(s"BiDi features requested but unsupported for $browserName; skipping BiDi observers.")
+        None
+      } else {
+        val inspector = inspectorFor(driver)
+        val errorQueue = new ConcurrentLinkedQueue[BiDiSession.JavaScriptError]()
+        val scriptQueue = new ConcurrentLinkedQueue[String]()
+        val closers = scala.collection.mutable.ListBuffer[AutoCloseable](inspector)
+        val onCloseActions = scala.collection.mutable.ListBuffer.empty[() => Unit]
 
-      if (features.logNavigationEvents) {
-        if (!navigationEventsSupported(cfg.browser)) {
-          cfg.logger.warn(
-            s"BiDi navigation events requested but not supported for ${browserDisplayName(cfg.browser)}; skipping navigation observers."
-          )
-        } else {
+        if (forwardConsoleLogs) {
+          inspector.onConsoleEntry(entry => forwardConsoleEntry(entry, cfg.logger, streams))
+          inspector.onJavaScriptLog(entry => forwardJavaScriptLog(entry, cfg.logger))
+        }
+
+        if (failOnJavaScriptErrors) {
+          inspector.onJavaScriptException(entry => handleJavaScriptException(entry, cfg.logger, errorQueue))
+        }
+
+        if (enableNetworkEvents) {
+          val networkModule = networkModuleFor(driver)
+          closers += networkModule
+          networkModule.onBeforeRequestSent(event => logNetworkBeforeRequest(event, cfg.logger))
+          networkModule.onResponseStarted(event => logNetworkResponse("responseStarted", event, cfg.logger))
+          networkModule.onResponseCompleted(event => logNetworkResponse("responseCompleted", event, cfg.logger))
+          networkModule.onFetchError(event => logNetworkFetchError(event, cfg.logger))
+        }
+
+        if (enableNavigationEvents) {
           Try(navigationModuleFor(driver)) match {
             case Success(navigationModule) =>
               var registeredListeners = 0
@@ -332,7 +461,7 @@ private[selenium] object BiDiSupport {
                     registeredListeners += 1
                   case Failure(err) if isUnsupportedNavigationSubscription(err) =>
                     cfg.logger.info(
-                      s"BiDi navigation event [$stage] not supported by ${browserDisplayName(cfg.browser)}; listener skipped."
+                      s"BiDi navigation event [$stage] not supported by $browserName; listener skipped."
                     )
                   case Failure(err) =>
                     cfg.logger.warn(
@@ -353,78 +482,75 @@ private[selenium] object BiDiSupport {
               } else {
                 Try(navigationModule.close())
                 cfg.logger.info(
-                  s"No BiDi navigation event listeners registered successfully for ${browserDisplayName(cfg.browser)}; navigation observers disabled."
+                  s"No BiDi navigation event listeners registered successfully for $browserName; navigation observers disabled."
                 )
               }
             case Failure(err) =>
               cfg.logger.warn(s"Failed to initialise BiDi navigation module: ${err.getMessage}")
           }
         }
-      }
 
-      val needsScriptModule =
-        features.logScriptEvents || features.captureScriptMessages || features.preloadScripts.nonEmpty
+        if (needsScriptModule) {
+          val scriptModule = scriptModuleFor(driver)
+          closers += scriptModule
 
-      if (needsScriptModule) {
-        val scriptModule = scriptModuleFor(driver)
-        closers += scriptModule
+          val registeredPreloadIds = scala.collection.mutable.ListBuffer.empty[String]
 
-        val registeredPreloadIds = scala.collection.mutable.ListBuffer.empty[String]
-
-        def registerPreload(functionDeclaration: String,
-                            description: String,
-                            arguments: Option[java.util.List[ChannelValue]] = None): Unit = {
-          val normalized = normalisePreloadFunction(functionDeclaration)
-          cfg.logger.debug(s"Registering BiDi preload script $description: ${previewSnippet(normalized)}")
-          val result = arguments match {
-            case Some(args) => Try(scriptModule.addPreloadScript(normalized, args))
-            case None => Try(scriptModule.addPreloadScript(normalized))
+          def registerPreload(functionDeclaration: String,
+                              description: String,
+                              arguments: Option[java.util.List[ChannelValue]] = None): Unit = {
+            val normalized = normalisePreloadFunction(functionDeclaration)
+            cfg.logger.debug(s"Registering BiDi preload script $description: ${previewSnippet(normalized)}")
+            val result = arguments match {
+              case Some(args) => Try(scriptModule.addPreloadScript(normalized, args))
+              case None => Try(scriptModule.addPreloadScript(normalized))
+            }
+            result match {
+              case Success(id) => registeredPreloadIds += id
+              case Failure(err) =>
+                cfg.logger.warn(s"Failed to register BiDi preload script $description: ${err.getMessage}")
+            }
           }
-          result match {
-            case Success(id) => registeredPreloadIds += id
-            case Failure(err) =>
-              cfg.logger.warn(s"Failed to register BiDi preload script $description: ${err.getMessage}")
+
+          if (enableScriptMessages) {
+            val channelArgs = java.util.Collections.singletonList(new ChannelValue(ScalaJSMessageChannel))
+            registerPreload(ScalaJSMessageBridge, "[bridge]", Some(channelArgs))
           }
-        }
 
-        if (features.captureScriptMessages) {
-          val channelArgs = java.util.Collections.singletonList(new ChannelValue(ScalaJSMessageChannel))
-          registerPreload(ScalaJSMessageBridge, "[bridge]", Some(channelArgs))
-        }
-
-        if (features.preloadScripts.nonEmpty) {
-          features.preloadScripts.zipWithIndex.foreach { case (code, idx) =>
-            registerPreload(code, s"#${idx + 1}")
+          if (userPreloadScripts.nonEmpty) {
+            userPreloadScripts.zipWithIndex.foreach { case (code, idx) =>
+              registerPreload(code, s"#${idx + 1}")
+            }
           }
-        }
 
-        if (registeredPreloadIds.nonEmpty) {
-          onCloseActions += { () =>
-            registeredPreloadIds.foreach { id =>
-              Try(scriptModule.removePreloadScript(id)).failed.foreach { err =>
-                cfg.logger.warn(s"Failed to remove BiDi preload script [$id]: ${err.getMessage}")
+          if (registeredPreloadIds.nonEmpty) {
+            onCloseActions += { () =>
+              registeredPreloadIds.foreach { id =>
+                Try(scriptModule.removePreloadScript(id)).failed.foreach { err =>
+                  cfg.logger.warn(s"Failed to remove BiDi preload script [$id]: ${err.getMessage}")
+                }
               }
+            }
+          }
+
+          if (enableScriptEvents || enableScriptMessages) {
+            scriptModule.onMessage { message =>
+              if (enableScriptEvents) logScriptMessage(message, cfg.logger)
+              if (enableScriptMessages) captureScalaJSMessage(message, scriptQueue)
             }
           }
         }
 
-        if (features.logScriptEvents || features.captureScriptMessages) {
-          scriptModule.onMessage { message =>
-            if (features.logScriptEvents) logScriptMessage(message, cfg.logger)
-            if (features.captureScriptMessages) captureScalaJSMessage(message, scriptQueue)
-          }
-        }
-      }
-
-      Some(
-        BiDiSession(
-          closers = closers.toList,
-          onClose = onCloseActions.toList,
-          errorQueue = errorQueue,
-          scriptQueue = scriptQueue,
-          logger = cfg.logger
+        Some(
+          BiDiSession(
+            closers = closers.toList,
+            onClose = onCloseActions.toList,
+            errorQueue = errorQueue,
+            scriptQueue = scriptQueue,
+            logger = cfg.logger
+          )
         )
-      )
+      }
     }
   }
 
@@ -511,10 +637,10 @@ private[selenium] object BiDiSupport {
   private def looksLikeFunction(code: String): Boolean = {
     val lowered = code.dropWhile(_.isWhitespace)
     lowered.startsWith("function") ||
-    lowered.startsWith("async function") ||
-    lowered.startsWith("() =>") ||
-    lowered.startsWith("async () =>") ||
-    (lowered.startsWith("(") && lowered.contains("=>"))
+      lowered.startsWith("async function") ||
+      lowered.startsWith("() =>") ||
+      lowered.startsWith("async () =>") ||
+      (lowered.startsWith("(") && lowered.contains("=>"))
   }
 
   private def previewSnippet(code: String, max: Int = 60): String = {
@@ -560,12 +686,12 @@ private[selenium] object BiDiSupport {
     if (optional.isPresent) Some(optional.get()) else None
 }
 
-private[selenium] final class BiDiSession private (closers: List[AutoCloseable],
-                                                    onClose: List[() => Unit],
-                                                    errorQueue: ConcurrentLinkedQueue[BiDiSession.JavaScriptError],
-                                                    scriptQueue: ConcurrentLinkedQueue[String],
-                                                    logger: Logger)
-    extends AutoCloseable {
+private[selenium] final class BiDiSession private(closers: List[AutoCloseable],
+                                                  onClose: List[() => Unit],
+                                                  errorQueue: ConcurrentLinkedQueue[BiDiSession.JavaScriptError],
+                                                  scriptQueue: ConcurrentLinkedQueue[String],
+                                                  logger: Logger)
+  extends AutoCloseable {
 
   def drainJavaScriptErrors(): List[BiDiSession.JavaScriptError] = {
     @tailrec
@@ -574,6 +700,7 @@ private[selenium] final class BiDiSession private (closers: List[AutoCloseable],
       if (next eq null) acc.reverse
       else loop(next :: acc)
     }
+
     loop(Nil)
   }
 
@@ -584,6 +711,7 @@ private[selenium] final class BiDiSession private (closers: List[AutoCloseable],
       if (next eq null) acc.reverse
       else loop(next :: acc)
     }
+
     loop(Nil)
   }
 

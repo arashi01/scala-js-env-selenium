@@ -9,6 +9,7 @@ import java.io.{ByteArrayOutputStream, PrintStream}
 import scala.concurrent.{Await, Future, TimeoutException}
 import scala.concurrent.duration._
 import scala.util.{Try, Success, Failure}
+import scala.collection.mutable.ListBuffer
 
 /** Comprehensive integration tests for BiDi functionality with real Selenium
   * environments
@@ -87,20 +88,39 @@ class BiDiIntegrationTest {
         tempDir,
         "console-test",
         """
-        |console.log('Test info message');
-        |console.warn('Test warning message');
-        |console.error('Test error message');
-        |setTimeout(() => {
-        |  console.log('Test completed');
-        |  if (typeof window.__ScalaJSTestCompleted === 'function') {
-        |    window.__ScalaJSTestCompleted();
-        |  }
-        |}, 100);
+    |console.log('Test info message');
+    |console.warn('Test warning message');
+    |console.error('Test error message');
+  |console.log('Completion hook type:', typeof window.__ScalaJSTestCompleted);
+    |const COMPLETE_TOKEN = '::scalajs::complete::';
+    |const sendCompletion = () => {
+  |  const completeBefore = window.__jsenv && window.__jsenv.complete;
+  |  console.log('BiDi completion attempt (complete flag before):', completeBefore);
+  |  try {
+  |    if (typeof window.__scalajs_send_message__ === 'function') {
+  |      window.__scalajs_send_message__(COMPLETE_TOKEN);
+  |      console.log('Sent completion token via __scalajs_send_message__');
+  |    } else if (typeof window.__ScalaJSTestCompleted === 'function') {
+  |      window.__ScalaJSTestCompleted();
+  |      console.log('Fallback completion invocation succeeded', window.__jsenv && window.__jsenv.complete);
+  |    } else {
+  |      console.warn('No completion mechanism available');
+  |    }
+  |  } catch (err) {
+  |    console.error('Completion signal failed', err && err.message);
+  |  }
+    |};
+    |Promise.resolve().then(sendCompletion);
         |""".stripMargin
       )
 
-      val config = createBiDiConfig(browser, forwardBrowserLogs = true)
-      val env = new SeleniumJSEnv(config)
+      val logger = new CapturingLogger()
+      val config = createBiDiConfig(
+        browser,
+        forwardBrowserLogs = true,
+        captureScriptMessages = true
+      ).copy(logger = logger)
+  val env = new SeleniumJSEnv(config)
       val captured = new CapturedOutput()
 
       try {
@@ -114,21 +134,50 @@ class BiDiIntegrationTest {
             })
         )
 
-        Await.result(run.future, config.timeoutConfig.script)
+        Try(Await.result(run.future, config.timeoutConfig.script)) match {
+          case Success(_) =>
+            val output = captured.getOutput()
+            println(s"[console-output-$browser] $output")
+            assertTrue(
+              s"Should forward console.log for $browser",
+              output.contains("Test info message")
+            )
+            assertTrue(
+              s"Should forward console.warn for $browser",
+              output.contains("Test warning message")
+            )
+            assertTrue(
+              s"Should forward console.error for $browser",
+              output.contains("Test error message")
+            )
+            assertTrue(
+              s"Console payload should include BiDi formatted log entry for $browser",
+              output.contains("[console.log] Test info message")
+            )
+            assertTrue(
+              s"Console payload should include BiDi formatted warn entry for $browser",
+              output.contains("[console.warn] Test warning message")
+            )
+            assertTrue(
+              s"Console payload should include BiDi formatted error entry for $browser",
+              output.contains("[console.error] Test error message")
+            )
+            assertTrue(
+              s"Console payload should expose argument metadata for $browser",
+              output.contains("| args:")
+            )
 
-        val output = captured.getOutput()
-        assertTrue(
-          s"Should forward console.log for $browser",
-          output.contains("Test info message")
-        )
-        assertTrue(
-          s"Should forward console.warn for $browser",
-          output.contains("Test warning message")
-        )
-        assertTrue(
-          s"Should forward console.error for $browser",
-          output.contains("Test error message")
-        )
+          case Failure(_: TimeoutException) =>
+            val output = captured.getOutput()
+            println(s"[console-timeout-$browser] $output")
+            val logDump = logger.dump()
+            if (logDump.nonEmpty)
+              println(s"[logger-dump-$browser]\n$logDump")
+            fail(s"BiDi console forwarding timed out for $browser")
+
+          case Failure(t) =>
+            throw t
+        }
       } finally {
         captured.close()
         env.close()
@@ -160,11 +209,12 @@ class BiDiIntegrationTest {
         |""".stripMargin
       )
 
+      val logger = new CapturingLogger()
       val config = createBiDiConfig(
         browser,
         forwardBrowserLogs = true,
         failOnBrowserErrors = true
-      )
+      ).copy(logger = logger)
 
       val env = new SeleniumJSEnv(config)
       val captured = new CapturedOutput()
@@ -253,11 +303,12 @@ class BiDiIntegrationTest {
         |""".stripMargin
       )
 
+      val logger = new CapturingLogger()
       val config = createBiDiConfig(
         browser,
         logNetworkEvents = true,
         forwardBrowserLogs = true
-      )
+      ).copy(logger = logger)
 
       val env = new SeleniumJSEnv(config)
       val captured = new CapturedOutput()
@@ -319,11 +370,12 @@ class BiDiIntegrationTest {
         |""".stripMargin
       )
 
+      val logger = new CapturingLogger()
       val config = createBiDiConfig(
         browser,
         logNavigationEvents = true,
         forwardBrowserLogs = true
-      )
+      ).copy(logger = logger)
 
       val env = new SeleniumJSEnv(config)
       val captured = new CapturedOutput()
@@ -379,11 +431,12 @@ class BiDiIntegrationTest {
         |""".stripMargin
       )
 
+      val logger = new CapturingLogger()
       val config = createBiDiConfig(
         browser,
         logScriptEvents = true,
         forwardBrowserLogs = true
-      )
+      ).copy(logger = logger)
 
       val env = new SeleniumJSEnv(config)
       val captured = new CapturedOutput()
@@ -449,11 +502,12 @@ class BiDiIntegrationTest {
           |  window.pageObservedPreload = window.pageObservedPreload || window.preloadTestVar;
           |}
           |""".stripMargin
+      val logger = new CapturingLogger()
       val config = createBiDiConfig(
         browser,
         forwardBrowserLogs = true,
         biDiPreloadScripts = Seq(preloadScript)
-      )
+      ).copy(logger = logger)
 
       val env = new SeleniumJSEnv(config)
       val captured = new CapturedOutput()
@@ -515,11 +569,11 @@ class BiDiIntegrationTest {
   private def createBiDiConfig(
       browser: Browser,
       forwardBrowserLogs: Boolean = false,
-      failOnBrowserErrors: Boolean = false,
-      logNetworkEvents: Boolean = false,
-      logNavigationEvents: Boolean = false,
-      logScriptEvents: Boolean = false,
-      captureScriptMessages: Boolean = false,
+  failOnBrowserErrors: Boolean = false,
+  logNetworkEvents: Boolean = false,
+  logNavigationEvents: Boolean = false,
+  logScriptEvents: Boolean = false,
+  captureScriptMessages: Boolean = false,
       biDiPreloadScripts: Seq[String] = Seq.empty
   ): SeleniumConfig = {
     import scala.concurrent.duration._
@@ -562,6 +616,44 @@ class BiDiIntegrationTest {
         .walk(path)
         .sorted(java.util.Comparator.reverseOrder())
         .forEach(Files.delete)
+    }
+  }
+
+  private final class CapturingLogger extends Logger {
+    private val entries = ListBuffer.empty[(String, String)]
+
+    private def record(level: String, message: String): Unit = this.synchronized {
+      entries += ((level, message))
+    }
+
+    def info(msg: String): Unit = record("info", msg)
+
+    def warn(msg: String): Unit = record("warn", msg)
+
+    def error(msg: String): Unit = record("error", msg)
+
+    def debug(msg: String): Unit = record("debug", msg)
+
+    def trace(msg: String): Unit = record("trace", msg)
+
+    def infoMessages: List[String] = messagesFor("info")
+
+    def warnMessages: List[String] = messagesFor("warn")
+
+    def errorMessages: List[String] = messagesFor("error")
+
+    def debugMessages: List[String] = messagesFor("debug")
+
+    def traceMessages: List[String] = messagesFor("trace")
+
+  def allMessages: List[String] = this.synchronized(entries.map(_._2).toList)
+
+  def dump(): String = this.synchronized(entries.map { case (level, message) => s"$level: $message" }.mkString(System.lineSeparator()))
+
+    def contains(level: String, substring: String): Boolean = messagesFor(level).exists(_.contains(substring))
+
+    private def messagesFor(level: String): List[String] = this.synchronized {
+      entries.collect { case (lvl, message) if lvl == level => message }.toList
     }
   }
 
