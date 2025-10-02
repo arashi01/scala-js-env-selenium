@@ -6,7 +6,7 @@ import org.openqa.selenium.bidi.browsingcontext.NavigationInfo
 import org.openqa.selenium.bidi.log.{ConsoleLogEntry, JavascriptLogEntry, LogLevel => BiDiLogLevel}
 import org.openqa.selenium.bidi.module.{BrowsingContextInspector => SeleniumBrowsingContextInspector, LogInspector => SeleniumLogInspector, Network => SeleniumNetwork, Script => SeleniumScript}
 import org.openqa.selenium.bidi.network.{BeforeRequestSent, FetchError, ResponseDetails}
-import org.openqa.selenium.bidi.script.{Message, RemoteValue}
+import org.openqa.selenium.bidi.script.{ChannelValue, Message, RemoteValue}
 
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicReference
@@ -18,6 +18,27 @@ import scala.util.{Failure, Success, Try}
 private[selenium] object BiDiSupport {
 
   private val ScalaJSMessageChannel = "__scalajs_send_message__"
+  private val ScalaJSMessageBridge: String =
+    """(channel) => {
+      |  const global = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null);
+      |  if (!global) {
+      |    return;
+      |  }
+      |
+      |  const safeChannel = typeof channel === 'function' ? channel : function noop() {};
+      |
+      |  global.__scalajs_send_message__ = function(message) {
+      |    try {
+      |      const payload = typeof message === 'string' ? message : JSON.stringify(message);
+      |      safeChannel(payload);
+      |    } catch (err) {
+      |      if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+      |        console.warn('[SeleniumJSEnv][BiDi] Failed to deliver script message via channel', err);
+      |      }
+      |    }
+      |  };
+      |}
+      |""".stripMargin
 
   private[selenium] trait BiDiInspector extends AutoCloseable {
     def onConsoleEntry(consumer: ConsoleLogEntry => Unit): Unit
@@ -43,6 +64,7 @@ private[selenium] object BiDiSupport {
 
   private[selenium] trait ScriptModule extends AutoCloseable {
     def addPreloadScript(functionDeclaration: String): String
+    def addPreloadScript(functionDeclaration: String, arguments: java.util.List[ChannelValue]): String
     def removePreloadScript(id: String): Unit
     def onMessage(consumer: Message => Unit): Unit
   }
@@ -105,10 +127,17 @@ private[selenium] object BiDiSupport {
   }
 
   private final class SeleniumScriptModule(driver: WebDriver) extends ScriptModule {
-    private val delegate = new SeleniumScript(driver)
+    private val delegate = {
+      val handles = Try(driver.getWindowHandles.asScala.toSet).getOrElse(Set.empty)
+      if (handles.nonEmpty) new SeleniumScript(handles.asJava, driver)
+      else new SeleniumScript(driver)
+    }
 
     def addPreloadScript(functionDeclaration: String): String =
       delegate.addPreloadScript(functionDeclaration)
+
+    def addPreloadScript(functionDeclaration: String, arguments: java.util.List[ChannelValue]): String =
+      delegate.addPreloadScript(functionDeclaration, arguments)
 
     def removePreloadScript(id: String): Unit =
       delegate.removePreloadScript(id)
@@ -340,20 +369,40 @@ private[selenium] object BiDiSupport {
         val scriptModule = scriptModuleFor(driver)
         closers += scriptModule
 
-        if (features.preloadScripts.nonEmpty) {
-          val preloadIds = scala.collection.mutable.ListBuffer.empty[String]
-          features.preloadScripts.foreach { code =>
-            Try(scriptModule.addPreloadScript(code)) match {
-              case Success(id) => preloadIds += id
-              case Failure(err) => cfg.logger.warn(s"Failed to register BiDi preload script: ${err.getMessage}")
-            }
+        val registeredPreloadIds = scala.collection.mutable.ListBuffer.empty[String]
+
+        def registerPreload(functionDeclaration: String,
+                            description: String,
+                            arguments: Option[java.util.List[ChannelValue]] = None): Unit = {
+          val normalized = normalisePreloadFunction(functionDeclaration)
+          cfg.logger.debug(s"Registering BiDi preload script $description: ${previewSnippet(normalized)}")
+          val result = arguments match {
+            case Some(args) => Try(scriptModule.addPreloadScript(normalized, args))
+            case None => Try(scriptModule.addPreloadScript(normalized))
           }
-          if (preloadIds.nonEmpty) {
-            onCloseActions += { () =>
-              preloadIds.foreach { id =>
-                Try(scriptModule.removePreloadScript(id)).failed.foreach { err =>
-                  cfg.logger.warn(s"Failed to remove BiDi preload script [$id]: ${err.getMessage}")
-                }
+          result match {
+            case Success(id) => registeredPreloadIds += id
+            case Failure(err) =>
+              cfg.logger.warn(s"Failed to register BiDi preload script $description: ${err.getMessage}")
+          }
+        }
+
+        if (features.captureScriptMessages) {
+          val channelArgs = java.util.Collections.singletonList(new ChannelValue(ScalaJSMessageChannel))
+          registerPreload(ScalaJSMessageBridge, "[bridge]", Some(channelArgs))
+        }
+
+        if (features.preloadScripts.nonEmpty) {
+          features.preloadScripts.zipWithIndex.foreach { case (code, idx) =>
+            registerPreload(code, s"#${idx + 1}")
+          }
+        }
+
+        if (registeredPreloadIds.nonEmpty) {
+          onCloseActions += { () =>
+            registeredPreloadIds.foreach { id =>
+              Try(scriptModule.removePreloadScript(id)).failed.foreach { err =>
+                cfg.logger.warn(s"Failed to remove BiDi preload script [$id]: ${err.getMessage}")
               }
             }
           }
@@ -447,6 +496,30 @@ private[selenium] object BiDiSupport {
       val payload = messagePayloadAsString(message.getData)
       queue.offer(payload)
     }
+  }
+
+  private def normalisePreloadFunction(raw: String): String = {
+    val trimmed = Option(raw).map(_.trim).getOrElse("")
+    if (trimmed.isEmpty) "() => {}"
+    else if (looksLikeFunction(trimmed)) trimmed
+    else {
+      val indented = trimmed.split('\n').mkString("\n  ")
+      s"() => {\n  $indented\n}"
+    }
+  }
+
+  private def looksLikeFunction(code: String): Boolean = {
+    val lowered = code.dropWhile(_.isWhitespace)
+    lowered.startsWith("function") ||
+    lowered.startsWith("async function") ||
+    lowered.startsWith("() =>") ||
+    lowered.startsWith("async () =>") ||
+    (lowered.startsWith("(") && lowered.contains("=>"))
+  }
+
+  private def previewSnippet(code: String, max: Int = 60): String = {
+    val compact = code.replaceAll("\\s+", " ").trim
+    if (compact.length <= max) compact else compact.take(max) + "…"
   }
 
   private def messagePayloadAsString(remoteValue: RemoteValue): String = {

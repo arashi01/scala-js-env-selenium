@@ -5,7 +5,12 @@ import org.junit.Assert._
 import org.junit.Assert.fail
 import org.openqa.selenium.{JavascriptExecutor, WebDriver}
 
+import BiDiSupport.TestHooks
+import org.openqa.selenium.bidi.script.ChannelValue
+
 import java.io.{ByteArrayOutputStream, PrintStream}
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
 import scala.collection.mutable
 import scala.concurrent.duration._
 
@@ -103,6 +108,87 @@ class BiDiSupportTest {
     }
   }
 
+  @Test
+  def preloadScriptsAreWrappedAsFunctions(): Unit = {
+    val logger = new RecordingLogger
+    val cfg0 = baseConfig(logger)
+    val preloadSnippets = Seq(
+      "window.testPreload1 = 'wrapped';",
+      "() => { window.testPreload2 = 'already-function'; }"
+    )
+    val config = cfg0.copy(
+      biDiConfig = biDiConfig(preloadScripts = preloadSnippets)
+    )
+
+    val stub = new StubScriptModule
+
+    TestHooks.withBiDiAvailability(true) {
+      TestHooks.withScriptModuleFactory(_ => stub) {
+        withDriver(config) { (driver, streams) =>
+          val sessionOpt = BiDiSupport.initialize(driver, config, streams.streams)
+          assertTrue("Expected BiDi session with preload scripts", sessionOpt.isDefined)
+          try {
+            assertEquals("Should register one preload entry per snippet", preloadSnippets.size, stub.addedScripts.size)
+            assertTrue(
+              "First preload script should be wrapped as arrow function",
+              stub.addedScripts.head.trim.startsWith("() =>") && stub.addedScripts.head.contains("window.testPreload1")
+            )
+            assertTrue(
+              "Existing function declarations should be preserved",
+              stub.addedScripts(1).contains("window.testPreload2") && stub.addedScripts(1).trim.startsWith("() =>")
+            )
+          } finally {
+            sessionOpt.foreach(_.close())
+          }
+        }
+      }
+    }
+
+    assertEquals("All registered preload scripts should be removed on close", stub.addedScripts.size, stub.removedScripts.size)
+  }
+
+  @Test
+  def preloadScriptsExecuteBeforePageScripts(): Unit = {
+    val logger = new RecordingLogger
+    val cfg0 = baseConfig(logger)
+    val config = cfg0.copy(
+      biDiConfig = biDiConfig(preloadScripts = Seq("window.preloadFlag = 'preload-ready';"))
+    )
+
+    withInitializedSession(config) { (_, driver, _) =>
+      val executor = driver.asInstanceOf[JavascriptExecutor]
+      val pageScript =
+        """
+          |<!DOCTYPE html>
+          |<html>
+          |  <head>
+          |    <meta charset="utf-8" />
+          |    <script>
+          |      window.pageObservedPreload = typeof window.preloadFlag === 'undefined' ? null : window.preloadFlag;
+          |    </script>
+          |  </head>
+          |  <body></body>
+          |</html>
+          |""".stripMargin
+      val tempFile = Files.createTempFile("bidi-preload-test", ".html")
+      try {
+        Files.write(tempFile, pageScript.getBytes(StandardCharsets.UTF_8))
+        val url = tempFile.toUri.toString
+        driver.navigate().to(url)
+
+        eventually("Preload script should set window.preloadFlag") {
+          val value = executor.executeScript("return window.preloadFlag;")
+          value == "preload-ready"
+        }
+
+        val observed = executor.executeScript("return window.pageObservedPreload;")
+        assertEquals("Page script should observe preload flag", "preload-ready", observed)
+      } finally {
+        Files.deleteIfExists(tempFile)
+      }
+    }
+  }
+
   private def withInitializedSession(config: SeleniumConfig)(
       body: (BiDiSession, WebDriver, CapturedStreams) => Unit): Unit = {
     withDriver(config) { (driver, streams) =>
@@ -175,6 +261,29 @@ class BiDiSupportTest {
   private final class CapturedStreams(val streams: OutputStreams.Streams,
                                       val stdout: ByteArrayOutputStream,
                                       val stderr: ByteArrayOutputStream)
+
+  private final class StubScriptModule extends BiDiSupport.ScriptModule {
+    val addedScripts: mutable.ListBuffer[String] = mutable.ListBuffer.empty[String]
+    val removedScripts: mutable.ListBuffer[String] = mutable.ListBuffer.empty[String]
+    val addedWithArgs: mutable.ListBuffer[(String, java.util.List[ChannelValue])] = mutable.ListBuffer.empty
+
+    def addPreloadScript(functionDeclaration: String): String = {
+      addedScripts += functionDeclaration
+      s"stub-preload-${addedScripts.size}"
+    }
+
+    def addPreloadScript(functionDeclaration: String, arguments: java.util.List[ChannelValue]): String = {
+      addedScripts += functionDeclaration
+      addedWithArgs += ((functionDeclaration, arguments))
+      s"stub-preload-${addedScripts.size}"
+    }
+
+    def removePreloadScript(id: String): Unit = removedScripts += id
+
+    def onMessage(consumer: org.openqa.selenium.bidi.script.Message => Unit): Unit = ()
+
+    def close(): Unit = ()
+  }
 
   private final class RecordingLogger extends Logger {
     private val infosBuf = mutable.ListBuffer.empty[String]

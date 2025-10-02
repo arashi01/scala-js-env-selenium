@@ -431,11 +431,8 @@ class BiDiIntegrationTest {
         """
         |console.log('Main script executed');
         |console.log('Testing preload scripts');
-        |if (typeof window.preloadTestVar !== 'undefined') {
-        |  console.log('Global var from preload:', window.preloadTestVar);
-        |} else {
-        |  console.log('Preload variable not found - preload scripts may not be implemented yet');
-        |}
+  |console.log('Page observed preload value:', typeof window.pageObservedPreload === 'undefined' ? 'missing' : window.pageObservedPreload);
+  |console.log('Global var from preload:', typeof window.preloadTestVar === 'undefined' ? 'missing' : window.preloadTestVar);
         |setTimeout(() => {
         |  console.log('Preload test completed');
         |  if (typeof window.__ScalaJSTestCompleted === 'function') {
@@ -445,7 +442,13 @@ class BiDiIntegrationTest {
         |""".stripMargin
       )
 
-      val preloadScript = "window.preloadTestVar = 'preload-success';"
+      val preloadScript =
+        """
+          |() => {
+          |  window.preloadTestVar = 'preload-success';
+          |  window.pageObservedPreload = window.pageObservedPreload || window.preloadTestVar;
+          |}
+          |""".stripMargin
       val config = createBiDiConfig(
         browser,
         forwardBrowserLogs = true,
@@ -474,23 +477,11 @@ class BiDiIntegrationTest {
           output.contains("Main script executed")
         )
 
-        if (output.contains("preload-success")) {
-          assertTrue(
-            s"Should have preload variable available for $browser",
-            output.contains("preload-success")
-          )
-        } else {
-          // Preload scripts may not be fully implemented yet
-          assertTrue(
-            s"Should acknowledge preload test attempt for $browser",
-            output.contains("Preload variable not found") || output.contains(
-              "Testing preload scripts"
-            )
-          )
-          println(
-            s"Note: Preload scripts may not be fully implemented yet for $browser"
-          )
-        }
+        assertTrue(
+          s"Preload script should run before main script for $browser",
+          output.contains("Global var from preload: preload-success") &&
+            output.contains("Page observed preload value: preload-success")
+        )
       } finally {
         captured.close()
         env.close()
