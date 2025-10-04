@@ -1,0 +1,9 @@
+{
+  "name": "multi-project-node-modules-project-a",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "nanoid": "^5.0.7"
+  }
+}

@@ -1,0 +1,26 @@
+# Module Resolution Integration Test
+# Tests: ES modules, JSCom, automatic multi-level node_modules resolution
+
+# Install root dependencies (uuid for fallback testing)
+> npmInstall
+> verifyModuleResolution
+
+# Install es-modules dependencies (uuid, nanoid, lodash-es)
+> esModules/npmInstall
+> esModules/verifyModuleResolution
+
+# Verify jscom (no dependencies, no server)
+> jscom/verifyModuleResolution
+
+# Install project-a dependencies (nanoid from local package.json)
+> multiLevelA/npmInstall
+> multiLevelA/verifyModuleResolution
+
+# Verify project-b (no local package.json - should fallback to root)
+> multiLevelB/verifyModuleResolution
+
+# Run JUnit tests for all subprojects
+> esModules/test
+> jscom/test
+> multiLevelA/test
+> multiLevelB/test

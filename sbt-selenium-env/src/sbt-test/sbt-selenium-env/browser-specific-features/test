@@ -1,0 +1,18 @@
+# Browser-Specific Features Integration Test
+# Tests: mobile emulation, page load strategies, proxy settings, timeouts
+
+# Verify mobile emulation (disable due to lack of headless support)
+# > mobile/verifyConfig
+# > mobile/test
+
+# Verify page load strategy
+> pageload/verifyConfig
+> pageload/test
+
+# Verify proxy configuration
+#> proxy/verifyConfig
+#> proxy/test
+
+# Verify timeout configuration
+> timeouts/verifyConfig
+> timeouts/test

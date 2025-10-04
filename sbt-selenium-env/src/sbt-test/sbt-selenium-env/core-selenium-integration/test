@@ -1,0 +1,26 @@
+# Core Selenium Integration Test
+# Tests: default configs, custom configs, Scala.js execution, concurrent runs, config changes
+
+# Verify default configuration values
+> verifyDefaults
+
+# Verify configuration stability (sbt's native dependency tracking)
+> verifyConfigStability
+
+# Compile and test basic integration with actual Scala.js code in browser
+> basic/test
+
+# Test concurrent execution (multiple runs)
+> concurrent/test
+> concurrent/test
+
+# Verify custom configuration
+> verifyCustomConfig
+
+# Compile and test custom config
+> customConfig/test
+
+# Test configuration change detection by reloading (sbt auto-detects changes)
+> testConfigChange
+> reload
+> testConfigChange
