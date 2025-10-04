@@ -1,0 +1,4 @@
+# selenium-js-env-test integration test (formerly 'seleniumJSHttpEnvTest')
+
+# Execute tests
+> test
