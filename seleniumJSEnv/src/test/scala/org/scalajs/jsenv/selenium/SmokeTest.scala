@@ -18,7 +18,7 @@ class SmokeTest {
       ),
       moduleConfig = ModuleConfig(
         moduleKind = ModuleKind.Script,
-        enableServer = false
+        serverConfig = Server.Disabled
       ),
       timeoutConfig = TimeoutConfig(
         script = 5.seconds,
@@ -45,7 +45,7 @@ class SmokeTest {
       // Expect this to throw due to our intentional error
       try {
         Await.result(run.future, 10.seconds)
-        assert(false, "Expected an error to end script execution")
+        assert(assertion = false, "Expected an error to end script execution")
       } catch {
         case ex: Exception if ex.getMessage.contains("JavaScript error") =>
           println("✓ Basic JS execution test passed (script completed with expected error)")
@@ -112,7 +112,7 @@ class SmokeTest {
       moduleConfig = ModuleConfig(
         moduleKind = ModuleKind.ESModule,
         nodeModulesPath = Some(nodeModules),
-        enableServer = true
+        serverConfig = Server.Embedded(None)
       ),
       timeoutConfig = TimeoutConfig(
         script = 10.seconds,

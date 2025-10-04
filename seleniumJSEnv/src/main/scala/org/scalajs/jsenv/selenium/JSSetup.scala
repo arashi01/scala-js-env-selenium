@@ -110,17 +110,17 @@ private[selenium] object JSSetup {
        |    var env = (typeof window.__SCALAJS_ENV__ === 'object' && window.__SCALAJS_ENV__) || {};
        |    var disableAuto = env['SCALAJS_SELENIUM_DISABLE_AUTOCOMPLETE'] === '1';
        |    var nativeSetTimeout = window.setTimeout ? window.setTimeout.bind(window) : function(cb) { return setTimeout(cb, 0); };
-  |    var auto = {
-  |      enabled: !disableAuto,
+       |    var auto = {
+       |      enabled: !disableAuto,
        |      pending: 0,
        |      idleTimer: null,
        |      intervals: typeof Set === 'function' ? new Set() : []
        |    };
-
-  |    if ($enableCom) {
-  |      auto.enabled = false;
-  |      auto.disabledReason = 'com-mode';
-  |    }
+       |
+       |    if ($enableCom) {
+       |      auto.enabled = false;
+       |      auto.disabledReason = 'com-mode';
+       |    }
        |
        |    function hasIntervals() {
        |      if (!auto.intervals) return false;
@@ -190,22 +190,22 @@ private[selenium] object JSSetup {
        |    }
        |
        |    window.__jsenv.auto = auto;
-  |    window.__jsenv.disableAutoCompletion = function(reason) {
-  |      auto.enabled = false;
-  |      auto.disabledReason = reason || 'manual';
+       |    window.__jsenv.disableAutoCompletion = function(reason) {
+       |      auto.enabled = false;
+       |      auto.disabledReason = reason || 'manual';
        |    };
-  |    window.__jsenv.enableAutoCompletion = function() {
-  |      auto.enabled = true;
-  |      delete auto.disabledReason;
-  |      scheduleIdleCheck('manual-enable');
-  |    };
+       |    window.__jsenv.enableAutoCompletion = function() {
+       |      auto.enabled = true;
+       |      delete auto.disabledReason;
+       |      scheduleIdleCheck('manual-enable');
+       |    };
        |    window.__jsenv.autoStatus = function() {
-  |      return {
-  |        pending: auto.pending,
-  |        intervals: hasIntervals() ? (typeof auto.intervals.size === 'number' ? auto.intervals.size : auto.intervals.length) : 0,
-  |        enabled: !!auto.enabled,
-  |        disabledReason: auto.disabledReason || null
-  |      };
+       |      return {
+       |        pending: auto.pending,
+       |        intervals: hasIntervals() ? (typeof auto.intervals.size === 'number' ? auto.intervals.size : auto.intervals.length) : 0,
+       |        enabled: !!auto.enabled,
+       |        disabledReason: auto.disabledReason || null
+       |      };
        |    };
        |
        |    if (!auto.enabled) {

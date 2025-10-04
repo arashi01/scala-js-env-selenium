@@ -53,13 +53,12 @@ object SeleniumJSEnvSuite {
       ),
       moduleConfig = ModuleConfig(
         moduleKind = ModuleKind.ESModule, // Default to ESModule for proper module support
-        enableServer = false // Keep simple for tests
+        serverConfig = Server.Disabled // Keep simple for tests
       ),
       timeoutConfig = TimeoutConfig(
         script = scriptTimeout,
         page = pageTimeout
       ),
-      keepAlive = false, // Don't keep alive between tests
       logLevel = LogLevel.Warn
     )
 

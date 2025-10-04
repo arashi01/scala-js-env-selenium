@@ -26,7 +26,7 @@ class DevServerTest {
       assertEquals(s"URL should match", s"http://localhost:$port", url)
       
       // Test that server can be stopped
-      server.stop()
+      server.close()
     } finally {
       Files.deleteIfExists(tempDir)
     }
@@ -57,7 +57,7 @@ class DevServerTest {
       assertEquals("Content-Type should be JavaScript", "application/javascript; charset=utf-8", 
         response.headers().firstValue("Content-Type").orElse(""))
         
-      server.close()
+      server.stop() // use the alias for `close()` for coverage
     } finally {
       Files.walk(tempDir).sorted(java.util.Comparator.reverseOrder()).forEach(Files.delete)
     }

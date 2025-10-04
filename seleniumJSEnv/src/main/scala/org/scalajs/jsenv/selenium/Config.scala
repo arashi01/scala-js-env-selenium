@@ -62,17 +62,17 @@ sealed trait DriverProvider extends Product with Serializable
 
 object DriverProvider {
   case object SeleniumManager extends DriverProvider
+
   final case class Custom(driverPath: Path, browserBinary: Option[Path] = None) extends DriverProvider
 }
 
-final case class BiDiConfig private (
-    forwardConsoleLogs: Boolean,
-    failOnJavaScriptErrors: Boolean,
-    logNetworkEvents: Boolean,
-    logNavigationEvents: Boolean,
-    logScriptEvents: Boolean,
-    captureScriptMessages: Boolean,
-    preloadScripts: Seq[String])
+final case class BiDiConfig private(forwardConsoleLogs: Boolean,
+                                    failOnJavaScriptErrors: Boolean,
+                                    logNetworkEvents: Boolean,
+                                    logNavigationEvents: Boolean,
+                                    logScriptEvents: Boolean,
+                                    captureScriptMessages: Boolean,
+                                    preloadScripts: Seq[String])
 
 object BiDiConfig {
   private val emptyScripts: Seq[String] = Seq.empty
@@ -88,13 +88,13 @@ object BiDiConfig {
   )
 
   def apply(
-      forwardConsoleLogs: Boolean,
-      failOnJavaScriptErrors: Boolean,
-      logNetworkEvents: Boolean,
-      logNavigationEvents: Boolean,
-      logScriptEvents: Boolean,
-      captureScriptMessages: Boolean,
-      preloadScripts: Seq[String]): BiDiConfig =
+             forwardConsoleLogs: Boolean,
+             failOnJavaScriptErrors: Boolean,
+             logNetworkEvents: Boolean,
+             logNavigationEvents: Boolean,
+             logScriptEvents: Boolean,
+             captureScriptMessages: Boolean,
+             preloadScripts: Seq[String]): BiDiConfig =
     new BiDiConfig(
       forwardConsoleLogs = forwardConsoleLogs,
       failOnJavaScriptErrors = failOnJavaScriptErrors,
@@ -128,13 +128,21 @@ object ModuleKind {
   case object ESModule extends ModuleKind
 }
 
-final case class ModuleConfig(
-    moduleKind: ModuleKind,
-    moduleResolver: ModuleResolver = ModuleResolver.empty,
-    nodeModulesPath: Option[Path] = None,
-    enableServer: Boolean = true,
-    serverPort: Option[Int] = None
-)
+sealed trait Server extends Product with Serializable
+
+object Server {
+  final case class Embedded(port: Option[Int] = None) extends Server
+  final case class External(baseUrl: String) extends Server
+  case object Disabled extends Server
+  
+  /** Default configuration: embedded server with random port */
+  val default: Server = Embedded(None)
+}
+
+final case class ModuleConfig(moduleKind: ModuleKind,
+                              moduleResolver: ModuleResolver = ModuleResolver.empty,
+                              nodeModulesPath: Option[Path] = None,
+                              serverConfig: Server = Server.default)
 
 final case class TimeoutConfig(script: FiniteDuration,
                                page: FiniteDuration,
@@ -143,7 +151,6 @@ final case class TimeoutConfig(script: FiniteDuration,
 final case class SeleniumConfig(browser: BrowserConfig,
                                 moduleConfig: ModuleConfig,
                                 timeoutConfig: TimeoutConfig,
-                                keepAlive: Boolean = false,
                                 enableBiDi: Boolean = false,
                                 enableDevTools: Boolean = false,
                                 biDiConfig: BiDiConfig = BiDiConfig.default,

@@ -29,13 +29,15 @@ private object SeleniumRun {
 
   object Registry {
     private val runs = new java.util.concurrent.ConcurrentHashMap[BaseRun, java.lang.Boolean]()
+    private val shutdownHook = new Thread(() => cleanupAll(), "selenium-jsenv-emergency-shutdown")
+    Try(Runtime.getRuntime.addShutdownHook(shutdownHook)) // Register emergency shutdown hook once
 
     def register(r: BaseRun): Unit = runs.put(r, java.lang.Boolean.TRUE)
 
     def unregister(r: BaseRun): Unit = runs.remove(r)
 
     def cleanupAll(): Unit = {
-      runs.keySet().asScala.foreach(run => Try(run.close())) // Ignore any cleanup failures
+      runs.keySet().asScala.foreach(run => Try(run.close()))
       runs.clear()
     }
   }
@@ -50,33 +52,33 @@ private object SeleniumRun {
 
   def start(config: SeleniumConfig, input: Seq[Input], runConfig: RunConfig): JSRun =
     startInternal(config, input, runConfig, enableCom = false)(
-      (driver, streams, materializer, server, biDiSession, executor) =>
-        new BaseRun(driver, config, streams, materializer, server, biDiSession, executor),
-      JSRun.failed _
+      (driver, streams, materializer, serverHandle, biDiSession, executor) =>
+        new BaseRun(driver, config, streams, materializer, serverHandle, biDiSession, executor),
+      JSRun.failed
     )
 
   def startWithCom(config: SeleniumConfig, input: Seq[Input], runConfig: RunConfig, onMessage: String => Unit): JSComRun =
     startInternal(config, input, runConfig, enableCom = true)(
-      (driver, streams, materializer, server, biDiSession, executor) =>
-        new ComRun(driver, config, streams, materializer, server, biDiSession, onMessage, executor),
-      JSComRun.failed _
+      (driver, streams, materializer, serverHandle, biDiSession, executor) =>
+        new ComRun(driver, config, streams, materializer, serverHandle, biDiSession, onMessage, executor),
+      JSComRun.failed
     )
 
-  private type Ctor[T] = (WebDriver with JavascriptExecutor,
-                          OutputStreams.Streams,
-                          FileMaterializer,
-                          Option[DevServer],
-                          Option[BiDiSession],
-                          ExecutionContextExecutorService) => T
+  private type Ctor[T] =
+    (WebDriver with JavascriptExecutor,
+      OutputStreams.Streams,
+      FileMaterializer,
+      Option[DevServerPool.Handle],
+      Option[BiDiSession],
+      ExecutionContextExecutorService) => T
 
   private def startInternal[T](config: SeleniumConfig, input: Seq[Input], runConfig: RunConfig, enableCom: Boolean)(
     newRun: Ctor[T], failed: Throwable => T): T = {
     validator.validate(runConfig)
 
-    // Thread-safe resource tracking using AtomicReference
     val driverRef = new AtomicReference[Option[WebDriver with JavascriptExecutor]](None)
     val materializerRef = new AtomicReference[Option[FileMaterializer]](None)
-    val devServerHandleRef = new AtomicReference[Option[DevServerManager.Handle]](None)
+    val devServerHandleRef = new AtomicReference[Option[DevServerPool.Handle]](None)
     val streamsRef = new AtomicReference[Option[OutputStreams.Streams]](None)
     val pollingEcRef = new AtomicReference[Option[ExecutionContextExecutorService]](None)
     val biDiSessionRef = new AtomicReference[Option[BiDiSession]](None)
@@ -110,25 +112,49 @@ private object SeleniumRun {
         logger = adaptedLogger
       )
       effectiveConfig.logger.debug(s"Using Selenium driver provider: ${effectiveConfig.browser.driverProvider}")
-      val devServerOpt = if (effectiveConfig.moduleConfig.enableServer) {
-        val outputDir = input.collectFirst { case Input.Script(path) => path.getParent; case Input.ESModule(path) => path.getParent }
-          .getOrElse(java.nio.file.Paths.get("."))
-        val handle = DevServerManager.start(
-          outputDir,
-          effectiveConfig.moduleConfig.nodeModulesPath,
-          effectiveConfig.moduleConfig.serverPort,
-          effectiveConfig.logger
-        )
-        devServerHandleRef.set(Some(handle))
-        Some(handle.server)
-      } else None
 
-      val materializer: FileMaterializer = devServerOpt match {
-        case Some(server) =>
-          val webRoot = new java.net.URI("http", null, "localhost", server.getPort, "/", null, null).toURL
-          new ServerDirFileMaterializer(server.getContentDir, webRoot)
-        case None => new TempDirFileMaterializer()
+      // Determine server configuration and setup materializer
+      val (devServerHandleOpt, materializer) = effectiveConfig.moduleConfig.serverConfig match {
+        case Server.Embedded(port) =>
+          // Use embedded server with pooled lifecycle
+          val outputDir = input.collectFirst {
+            case Input.Script(path) => path.getParent
+            case Input.ESModule(path) => path.getParent
+          }.getOrElse(java.nio.file.Paths.get("."))
+
+          val handle = DevServerPool.acquire(
+            outputDir,
+            effectiveConfig.moduleConfig.nodeModulesPath,
+            port,
+            effectiveConfig.logger
+          )
+          devServerHandleRef.set(Some(handle))
+
+          val webRoot = new java.net.URI("http", null, "localhost", handle.port, "/", null, null).toURL
+          val mat = new ServerDirFileMaterializer(handle.server.getContentDir, webRoot)
+          (Some(handle), mat)
+
+        case Server.External(baseUrl) =>
+          // Use external server - no lifecycle management needed
+          effectiveConfig.logger.info(s"Using external server at $baseUrl")
+          // For external servers, we still need a content directory for the materializer
+          // but the server is user-managed
+          val outputDir = input.collectFirst {
+            case Input.Script(path) => path.getParent
+            case Input.ESModule(path) => path.getParent
+          }.getOrElse(java.nio.file.Paths.get("."))
+
+          val webRoot = new java.net.URI(baseUrl).toURL
+          val mat = new ServerDirFileMaterializer(outputDir, webRoot)
+          (None, mat)
+
+        case Server.Disabled =>
+          // No server - use file:// URLs (limited ESM support)
+          effectiveConfig.logger.warn("HTTP server disabled - using file:// URLs with limited module support")
+          val mat = new TempDirFileMaterializer()
+          (None, mat)
       }
+
       materializerRef.set(Some(materializer))
 
       val pollingEc = ExecutionContext.fromExecutorService(newPollingExecutor())
@@ -138,14 +164,14 @@ private object SeleniumRun {
       val setupJsScript = Input.Script(JSSetup.setupFile(enableCom))
       val fullInput = setupJsScript +: input
 
-      val importMapTag: Option[String] = devServerOpt.map { server =>
+      val importMapTag: Option[String] = devServerHandleOpt.map { handle =>
         val resolver = effectiveConfig.moduleConfig.moduleResolver
-        val json = resolver.generateImportMap(server.getUrl)
+        val json = resolver.generateImportMap(handle.url)
         // Helpful diagnostics
         effectiveConfig.logger.info(s"Import map length: ${json.length}")
-        effectiveConfig.logger.debug(s"Import map JSON (trimmed 1KB): ${json.take(1024)}")
+        effectiveConfig.logger.debug(s"Import map JSON (trimmed 2KB): ${json.take(2048)}")
         // Inline the import map to avoid any fetch-ordering issues
-        s"<script type='importmap'>$json</script>"
+        if (json.nonEmpty) s"<script type='importmap'>$json</script>" else ""
       }
 
       val page = materializer.materialize("scalajsRun.html", htmlPage(fullInput, materializer, importMapTag, effectiveConfig))
@@ -171,7 +197,7 @@ private object SeleniumRun {
       driver.navigate().to(page)
       effectiveConfig.logger.info(s"Selenium navigated to test page: $page")
 
-      newRun(driver, streams, materializer, devServerOpt, biDiSession, pollingEc)
+      newRun(driver, streams, materializer, devServerHandleRef.get(), biDiSession, pollingEc)
     } match {
       case Success(result) => result
       case Failure(NonFatal(t)) =>
@@ -184,16 +210,16 @@ private object SeleniumRun {
   }
 
   private def htmlPage(fullInput: Seq[Input], materializer: FileMaterializer, importMapTag: Option[String], cfg: SeleniumConfig): String = {
-    val usesDevServer = cfg.moduleConfig.enableServer
-    
+    //    val usesDevServer = cfg.moduleConfig.enableServer FIXME
+
     // Check for unsupported input types
     fullInput.collectFirst { case _: Input.CommonJSModule => () }.foreach { _ =>
       throw new UnsupportedInputException(fullInput)
     }
-    
+
     val tags = fullInput.map {
-      case Input.Script(path) => makeTag(path, "text/javascript", materializer, usesDevServer)
-      case Input.ESModule(path) => makeTag(path, "module", materializer, usesDevServer)
+      case Input.Script(path) => makeTag(path, "text/javascript", materializer)
+      case Input.ESModule(path) => makeTag(path, "module", materializer)
       case other =>
         cfg.logger.error(s"Unsupported input type: ${other.getClass.getSimpleName}. SeleniumJSEnv only supports Script and ESModule inputs.")
         throw new UnsupportedInputException(fullInput)
@@ -207,27 +233,27 @@ private object SeleniumRun {
       s"<script>\n        $pairs\n      </script>"
     } else ""
     val initScriptTag = cfg.initScript.fold("")(code => s"<script>\n      $code\n    </script>")
-   val head =
-    s"""
-      |  <head>
-      |    <meta charset="UTF-8">
-      |    ${importMapTag.getOrElse("")}
-      |  </head>
-      |""".stripMargin
+    val head =
+      s"""
+         |  <head>
+         |    <meta charset="UTF-8">
+         |    ${importMapTag.getOrElse("")}
+         |  </head>
+         |""".stripMargin
 
-   s"""
-     |<html>
-     |$head
-     |  <body>
-     |    $envScript
-     |    $initScriptTag
-     |    ${tags.mkString("\n    ")}
-     |  </body>
-     |</html>
-     |""".stripMargin
+    s"""
+       |<html>
+       |$head
+       |  <body>
+       |    $envScript
+       |    $initScriptTag
+       |    ${tags.mkString("\n    ")}
+       |  </body>
+       |</html>
+       |""".stripMargin
   }
 
-  private def makeTag(path: Path, tpe: String, materializer: FileMaterializer, usesDevServer: Boolean): String = {
+  private def makeTag(path: Path, tpe: String, materializer: FileMaterializer): String = {
     val url = materializer.materialize(path)
     s"<script type='$tpe' src='$url'></script>"
   }
@@ -237,28 +263,39 @@ private object SeleniumRun {
                                 cfg: SeleniumConfig,
                                 streams: OutputStreams.Streams,
                                 materializer: FileMaterializer,
-                                devServer: Option[DevServer],
+                                devServerHandle: Option[DevServerPool.Handle],
                                 biDiSession: Option[BiDiSession],
                                 pollingEc: ExecutionContextExecutorService) extends JSRun {
 
-    private val stopFlag = new java.util.concurrent.atomic.AtomicBoolean(false)
+    private[this] val stopFlag = new java.util.concurrent.atomic.AtomicBoolean(false)
 
-    private val intf = "this.scalajsSeleniumInternalInterface"
+    private[this] val intf = "this.scalajsSeleniumInternalInterface"
+
+    private[this] val cleanedUp = new java.util.concurrent.atomic.AtomicBoolean(false)
 
     SeleniumRun.Registry.register(this)
 
-    private val handler = Future {
+    private[this] val handler = Future {
       waitForInterface()
       pollLoop()
     }(pollingEc)
 
     val future: Future[Unit] = handler.transform({ outcome: Try[Unit] =>
-      SeleniumRun.cleanup(driver, streams, materializer, devServer, biDiSession, cfg.keepAlive, pollingEc)
-      SeleniumRun.Registry.unregister(this)
+      cleanup()
       outcome
-  })(SeleniumRun.callbackEc)
+    })(SeleniumRun.callbackEc)
 
-    def close(): Unit = stopFlag.set(true)
+    def close(): Unit = {
+      stopFlag.set(true)
+      cleanup()
+    }
+
+    private def cleanup(): Unit = {
+      if (cleanedUp.compareAndSet(false, true)) {
+        SeleniumRun.cleanup(driver, streams, materializer, devServerHandle, biDiSession, pollingEc)
+        SeleniumRun.Registry.unregister(this)
+      }
+    }
 
     protected final val COMPLETE_TOKEN = "::scalajs::complete::"
 
@@ -279,6 +316,7 @@ private object SeleniumRun {
           loop()
         }
       }
+
       loop()
     }
 
@@ -293,11 +331,14 @@ private object SeleniumRun {
           }
         }
       }
+
       iterate()
     }
 
     private def pause(): Unit = blocking {
-      try Thread.sleep(50) catch { case _: InterruptedException => () }
+      try Thread.sleep(50) catch {
+        case _: InterruptedException => ()
+      }
     }
 
     private final def fetchAndProcess(): Unit = {
@@ -337,11 +378,11 @@ private object SeleniumRun {
                               cfg: SeleniumConfig,
                               streams: OutputStreams.Streams,
                               materializer: FileMaterializer,
-                              devServer: Option[DevServer],
+                              devServerHandle: Option[DevServerPool.Handle],
                               biDiSession: Option[BiDiSession],
                               onMessage: String => Unit,
                               pollingEc: ExecutionContextExecutorService)
-    extends BaseRun(driver, cfg, streams, materializer, devServer, biDiSession, pollingEc) with JSComRun {
+    extends BaseRun(driver, cfg, streams, materializer, devServerHandle, biDiSession, pollingEc) with JSComRun {
 
     private[this] val sendQueue = new ConcurrentLinkedQueue[String]
 
@@ -365,28 +406,36 @@ private object SeleniumRun {
   private def cleanup(driver: WebDriver,
                       streams: OutputStreams.Streams,
                       materializer: FileMaterializer,
-                      devServer: Option[DevServer],
+                      devServerHandle: Option[DevServerPool.Handle],
                       biDiSession: Option[BiDiSession],
-                      keepAlive: Boolean,
                       executor: ExecutionContextExecutorService): Unit = {
+    // Close BiDi session before quitting driver
     biDiSession.foreach(session => Try(session.close()))
     streams.close()
     materializer.close()
-    if (!keepAlive || !driverSessionValid(driver)) driver.quit()
-    devServer.foreach(_.close())
+    // Always quit the driver to prevent browser leaks
+    driver.quit()
+    // Release the server handle (decrements ref count, may trigger cleanup)
+    devServerHandle.foreach(handle => Try(handle.close()))
     shutdownExecutor(executor)
   }
 
   private def shutdownExecutor(executor: ExecutionContextExecutorService): Unit = {
     Try {
       executor.shutdown()
-      if (!executor.awaitTermination(5, TimeUnit.SECONDS)) executor.shutdownNow()
+      // First wait for graceful termination
+      if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+        // Force shutdown and wait again
+        executor.shutdownNow()
+        // Give forced tasks time to cancel
+        if (!executor.awaitTermination(2, TimeUnit.SECONDS)) {
+          // Log if tasks are still running but continue anyway
+          System.err.println("Warning: ExecutorService did not terminate within timeout")
+        }
+      }
     }
     ()
   }
-
-  private def driverSessionValid(driver: WebDriver): Boolean =
-    Try(driver.getWindowHandle).isSuccess
 
   private def consumer[A](f: A => Unit): java.util.function.Consumer[A] = (v: A) => f(v)
 

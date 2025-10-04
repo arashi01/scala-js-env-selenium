@@ -71,8 +71,7 @@ class ConfigTest {
     assertEquals("Module kind should match", ModuleKind.Script, config.moduleKind)
     assertEquals("Default node modules path should be None", None, config.nodeModulesPath)
     assertEquals("Default module resolver should be empty", ModuleResolver.empty, config.moduleResolver)
-    assertTrue("Default enable server should be true", config.enableServer)
-    assertEquals("Default server port should be None", None, config.serverPort)
+    assertEquals("Default server config should be Embedded with default port", Server.Embedded(None), config.serverConfig)
   }
 
   @Test
@@ -97,7 +96,7 @@ class ConfigTest {
     
     val moduleConfig = ModuleConfig(
       moduleKind = ModuleKind.ESModule,
-      enableServer = true
+      serverConfig = Server.Embedded(None)
     )
     
     val timeoutConfig = TimeoutConfig(
@@ -119,7 +118,6 @@ class ConfigTest {
       browser = browserConfig,
       moduleConfig = moduleConfig,
       timeoutConfig = timeoutConfig,
-      keepAlive = true,
       enableBiDi = true,
       enableDevTools = true,
       biDiConfig = biDiConfig,
@@ -132,7 +130,6 @@ class ConfigTest {
     assertEquals("Browser config should match", browserConfig, config.browser)
     assertEquals("Module config should match", moduleConfig, config.moduleConfig)
     assertEquals("Timeout config should match", timeoutConfig, config.timeoutConfig)
-    assertTrue("Keep alive should be true", config.keepAlive)
     assertTrue("Enable BiDi should be true", config.enableBiDi)
     assertTrue("Enable DevTools should be true", config.enableDevTools)
     assertEquals("BiDi config should match", biDiConfig, config.biDiConfig)

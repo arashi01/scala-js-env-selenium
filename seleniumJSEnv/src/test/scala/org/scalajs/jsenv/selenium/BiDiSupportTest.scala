@@ -224,7 +224,7 @@ class BiDiSupportTest {
     )
     val moduleCfg = ModuleConfig(
       moduleKind = ModuleKind.Script,
-      enableServer = false
+      serverConfig = Server.Disabled
     )
     val timeoutCfg = TimeoutConfig(
       script = 5.seconds,
@@ -234,7 +234,6 @@ class BiDiSupportTest {
       browser = browserCfg,
       moduleConfig = moduleCfg,
       timeoutConfig = timeoutCfg,
-      keepAlive = false,
       enableBiDi = true,
       biDiConfig = biDiConfig(forwardConsole = true, failOnErrors = true),
       logger = logger

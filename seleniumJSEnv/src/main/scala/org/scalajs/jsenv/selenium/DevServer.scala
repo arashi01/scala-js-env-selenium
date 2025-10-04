@@ -1,10 +1,12 @@
 package org.scalajs.jsenv.selenium
 
-import com.sun.net.httpserver.{HttpExchange, HttpHandler, HttpServer}
+import com.sun.net.httpserver.{Headers, HttpExchange, HttpHandler, HttpServer}
 
+import java.io.OutputStream
 import java.net.{InetSocketAddress, URLDecoder}
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, Paths}
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.{ExecutorService, Executors, TimeUnit}
 import scala.collection.concurrent.TrieMap
 import scala.util.Try
@@ -50,41 +52,40 @@ private[selenium] final class DevServer private (outputPath: Path,
 
   private[this] val log: Logger = logger
 
-  // Ensure directory exists before resolving
-  Files.createDirectories(outputPath)
-  private val outputRoot = outputPath.toRealPath()
-  private val nodeModulesRoot = nodeModulesPath.map(_.toRealPath())
+  Files.createDirectories(outputPath) // Ensure directory exists before resolving
+  private val outputRoot: Path = outputPath.toRealPath()
+  private val nodeModulesRoot: Option[Path] = nodeModulesPath.map(_.toRealPath())
 
-  private val serverState = new java.util.concurrent.atomic.AtomicReference[ServerState](null)
-  private val fileRegistry = TrieMap.empty[String, Path]
-  private val importMapFiles = TrieMap.empty[String, Path]
+  private val serverState: AtomicReference[ServerState] = new java.util.concurrent.atomic.AtomicReference(null)
+  private val fileRegistry: TrieMap[String, Path] = TrieMap.empty
+  private val importMapFiles: TrieMap[String, Path] = TrieMap.empty
 
   def start(): Int = synchronized {
     serverState.get() match {
       case null =>
-        val executor = Executors.newSingleThreadExecutor { runnable =>
-          val thread = new Thread(runnable, "selenium-devserver")
+        val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable =>
+          val thread: Thread = new Thread(runnable, "selenium-devserver")
           thread.setDaemon(true)
           thread
         }
-        val server = HttpServer.create(new InetSocketAddress(port.getOrElse(0)), 0)
+        val server: HttpServer = HttpServer.create(new InetSocketAddress(port.getOrElse(0)), 0)
         server.createContext("/", new SecureFileHandler())
         server.setExecutor(executor)
 
-        val shutdownHook = new Thread(() => Try(close()), "selenium-devserver-shutdown")
+        val shutdownHook: Thread = new Thread(() => Try(close()), "selenium-devserver-shutdown")
 
         try {
           server.start()
           Runtime.getRuntime.addShutdownHook(shutdownHook)
 
-          val actualPort = server.getAddress.getPort
-          val state = ServerState(server, executor, shutdownHook, actualPort)
+          val actualPort: Int = server.getAddress.getPort
+          val state: ServerState = ServerState(server, executor, shutdownHook, actualPort)
           serverState.set(state)
-          log.info(s"Embedded Selenium dev server listening on http://localhost:$actualPort")
+          log.info(s"Selenium HTTP server listening on http://localhost:$actualPort")
           actualPort
         } catch {
           case t: Throwable =>
-            log.error(s"Failed to start embedded Selenium dev server: ${t.getMessage}")
+            log.error(s"Failed to start Selenium HTTP server: ${t.getMessage}")
             Try(server.stop(0))
             Try {
               executor.shutdownNow()
@@ -93,20 +94,22 @@ private[selenium] final class DevServer private (outputPath: Path,
             throw t
         }
       case state =>
-        log.debug(s"Reusing embedded Selenium dev server on http://localhost:${state.port}")
+        log.debug(s"Reusing Selenium HTTP server on http://localhost:${state.port}")
         state.port
     }
   }
 
-  def stop(): Unit = synchronized {
-    close()
-  }
+  def stop(): Unit = synchronized (close())
 
   override def close(): Unit = synchronized {
-    val currentState = serverState.getAndSet(null)
+    val currentState: ServerState = serverState.getAndSet(null)
 
     if (currentState != null) {
-      Try(Runtime.getRuntime.removeShutdownHook(currentState.shutdownHook)).recover { case _ => () }
+      val currentPort: Int = currentState.port
+      Try(Runtime.getRuntime.removeShutdownHook(currentState.shutdownHook)).recover {
+        case _: IllegalStateException => () // Expected during JVM shutdown
+        case ex => log.warn(s"Failed to remove shutdown hook: ${ex.getMessage}")
+      }
       Try(currentState.server.stop(0))
 
       Try {
@@ -116,7 +119,7 @@ private[selenium] final class DevServer private (outputPath: Path,
           currentState.executor.awaitTermination(1, TimeUnit.SECONDS)
         }
       }
-      log.info("Embedded Selenium dev server stopped")
+      log.info(s"Selenium HTTP server stopped on port $currentPort")
     }
 
     fileRegistry.clear()
@@ -131,15 +134,13 @@ private[selenium] final class DevServer private (outputPath: Path,
     }
   }
 
-  def getUrl: String = {
-    s"http://localhost:$getPort"
-  }
+  def getUrl: String = s"http://localhost:$getPort"
 
   def getContentDir: Path = outputRoot
 
   /** Registers a single file under a virtual path, returned as absolute URL. */
   def registerFile(path: String, file: Path): String = {
-    require(serverState.get() != null, "DevServer must be started before registering files")
+    require(serverState.get() != null, "Selenium HTTP server must be started before registering files")
     fileRegistry.put(path, file)
     log.debug(s"Registered static asset $path -> ${file.toAbsolutePath}")
     s"$getUrl$path"
@@ -147,18 +148,18 @@ private[selenium] final class DevServer private (outputPath: Path,
 
   /** Serves the given import map JSON content under a stable path. */
   def serveImportMap(importMap: String): String = {
-    val tmp = Files.createTempFile("importmap-", ".json")
+    val tmp: Path = Files.createTempFile("importmap-", ".json")
     Files.write(tmp, importMap.getBytes(StandardCharsets.UTF_8))
     tmp.toFile.deleteOnExit()
     importMapFiles.put(tmp.toString, tmp)
-    val registered = registerFile("/__importmap.json", tmp)
-    log.debug("Registered import map for Selenium dev server")
+    val registered: String = registerFile("/__importmap.json", tmp)
+    log.debug("Registered import map for Selenium HTTP server")
     registered
   }
 
   private class SecureFileHandler extends HttpHandler {
     def handle(exchange: HttpExchange): Unit = {
-      val result = for {
+      val result: Try[Unit] = for {
         requestPath <- Try(URLDecoder.decode(exchange.getRequestURI.getPath, StandardCharsets.UTF_8.name()))
         _ <- Try {
           // Check registry first for virtual files
@@ -175,7 +176,7 @@ private[selenium] final class DevServer private (outputPath: Path,
               }
 
               // Security: resolve and check path containment
-              val resolved = Try(root.resolve(relativePath).normalize()).toOption
+              val resolved: Option[Path] = Try(root.resolve(relativePath).normalize()).toOption
               resolved match {
                 case Some(path) if path.startsWith(root) =>
                   if (Files.isRegularFile(path)) {
@@ -207,12 +208,12 @@ private[selenium] final class DevServer private (outputPath: Path,
         return
       }
 
-      val fileName = requestPath.getOrElse(file.getFileName.toString)
-      val contentType = guessContentType(fileName)
+      val fileName: String = requestPath.getOrElse(file.getFileName.toString)
+      val contentType: String = guessContentType(fileName)
 
       Try {
-        val bytes = Files.readAllBytes(file)
-        val headers = exchange.getResponseHeaders
+        val bytes: Array[Byte] = Files.readAllBytes(file)
+        val headers: Headers = exchange.getResponseHeaders
         headers.set("Content-Type", contentType)
         headers.set("Content-Security-Policy", "default-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:*; script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:*")
         headers.set("Cache-Control", "no-cache")
@@ -221,7 +222,7 @@ private[selenium] final class DevServer private (outputPath: Path,
         headers.set("Access-Control-Allow-Headers", "Content-Type")
 
         exchange.sendResponseHeaders(200, bytes.length)
-        val out = exchange.getResponseBody
+        val out: OutputStream = exchange.getResponseBody
         out.write(bytes)
         out.close()
       }.recover {
@@ -233,7 +234,7 @@ private[selenium] final class DevServer private (outputPath: Path,
 
     private def sendError(exchange: HttpExchange, code: Int, message: String): Unit = {
       Try {
-        val path = Option(exchange.getRequestURI).map(_.getPath).getOrElse("<unknown>")
+        val path: String = Option(exchange.getRequestURI).map(_.getPath).getOrElse("<unknown>")
         code match {
           case status if status >= 500 =>
             log.error(s"[$status] $message for $path")
@@ -242,11 +243,11 @@ private[selenium] final class DevServer private (outputPath: Path,
           case status =>
             log.warn(s"[$status] $message for $path")
         }
-        val response = message.getBytes(StandardCharsets.UTF_8)
+        val response: Array[Byte] = message.getBytes(StandardCharsets.UTF_8)
         exchange.getResponseHeaders.set("Content-Type", "text/plain; charset=utf-8")
         exchange.getResponseHeaders.set("Content-Security-Policy", "default-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:*; script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:*")
         exchange.sendResponseHeaders(code, response.length)
-        val out = exchange.getResponseBody
+        val out: OutputStream = exchange.getResponseBody
         out.write(response)
         out.close()
       }

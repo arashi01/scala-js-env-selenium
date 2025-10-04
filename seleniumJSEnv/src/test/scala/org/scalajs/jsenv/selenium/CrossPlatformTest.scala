@@ -92,7 +92,7 @@ class CrossPlatformTest {
         moduleConfig = ModuleConfig(
           moduleKind = ModuleKind.ESModule,
           moduleResolver = moduleResolver,
-          enableServer = true
+          serverConfig = Server.Embedded(None)
         ),
         timeoutConfig = TimeoutConfig(
           script = 15.seconds,
@@ -179,7 +179,7 @@ class CrossPlatformTest {
         moduleConfig = ModuleConfig(
           moduleKind = ModuleKind.ESModule,
           moduleResolver = moduleResolver,
-          enableServer = true
+          serverConfig = Server.Embedded(None)
         ),
         timeoutConfig = TimeoutConfig(
           script = 15.seconds,

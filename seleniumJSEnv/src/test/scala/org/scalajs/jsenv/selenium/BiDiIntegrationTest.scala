@@ -597,7 +597,7 @@ class BiDiIntegrationTest {
       ),
       moduleConfig = ModuleConfig(
         moduleKind = ModuleKind.Script,
-        enableServer = false
+        serverConfig = Server.Disabled
       ),
       timeoutConfig = TimeoutConfig(
         script = 30.seconds,

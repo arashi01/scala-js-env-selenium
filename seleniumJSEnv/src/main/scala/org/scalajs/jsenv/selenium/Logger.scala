@@ -14,11 +14,10 @@ private[selenium] trait Logger {
 }
 
 private[selenium] object Logger {
-  private val newline = System.lineSeparator()
 
   private def write(stream: java.io.PrintStream, level: String, message: String): Unit =
     stream.synchronized {
-      stream.print(s"[$level] $message$newline")
+      stream.print(s"[$level] $message${System.lineSeparator}")
       stream.flush()
     }
 

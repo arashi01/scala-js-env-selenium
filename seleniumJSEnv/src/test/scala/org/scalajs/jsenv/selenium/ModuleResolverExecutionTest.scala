@@ -95,7 +95,7 @@ class ModuleResolverExecutionTest {
         moduleConfig = ModuleConfig(
           moduleKind = ModuleKind.ESModule,
           moduleResolver = moduleResolver,
-          enableServer = true
+          serverConfig = Server.Embedded(None)
         ),
         timeoutConfig = TimeoutConfig(
           script = 15.seconds,
@@ -200,7 +200,7 @@ class ModuleResolverExecutionTest {
         moduleConfig = ModuleConfig(
           moduleKind = ModuleKind.ESModule,
           moduleResolver = moduleResolver,
-          enableServer = true
+          serverConfig = Server.Embedded(None)
         ),
         timeoutConfig = TimeoutConfig(
           script = 15.seconds,

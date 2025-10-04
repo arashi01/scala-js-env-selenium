@@ -20,7 +20,7 @@ class SeleniumJSEnvIntegrationTest {
       ),
       moduleConfig = ModuleConfig(
         moduleKind = ModuleKind.Script,
-        enableServer = false
+        serverConfig = Server.Disabled
       ),
       timeoutConfig = TimeoutConfig(
         script = 10.seconds,
@@ -91,7 +91,7 @@ class SeleniumJSEnvIntegrationTest {
         moduleConfig = ModuleConfig(
           moduleKind = ModuleKind.ESModule,
           nodeModulesPath = Some(nodeModules),
-          enableServer = true
+          serverConfig = Server.Embedded(None)
         ),
         timeoutConfig = TimeoutConfig(
           script = 15.seconds,
@@ -140,7 +140,7 @@ class SeleniumJSEnvIntegrationTest {
           ),
           moduleConfig = ModuleConfig(
             moduleKind = ModuleKind.Script,
-            enableServer = false
+            serverConfig = Server.Disabled
           ),
           timeoutConfig = TimeoutConfig(
             script = 10.seconds,
@@ -185,7 +185,7 @@ class SeleniumJSEnvIntegrationTest {
       ),
       moduleConfig = ModuleConfig(
         moduleKind = ModuleKind.Script,
-        enableServer = false
+        serverConfig = Server.Disabled
       ),
       timeoutConfig = TimeoutConfig(
         script = 10.seconds,
@@ -253,7 +253,7 @@ class SeleniumJSEnvIntegrationTest {
         moduleConfig = ModuleConfig(
           moduleKind = ModuleKind.ESModule,
           moduleResolver = ModuleResolver(Map("custom-util" -> "./util.js")),
-          enableServer = true
+          serverConfig = Server.Embedded(None)
         ),
         timeoutConfig = TimeoutConfig(
           script = 15.seconds,
@@ -297,7 +297,7 @@ class SeleniumJSEnvIntegrationTest {
       ),
       moduleConfig = ModuleConfig(
         moduleKind = ModuleKind.Script,
-        enableServer = false
+        serverConfig = Server.Disabled
       ),
       timeoutConfig = timeoutConfig
     )
@@ -305,7 +305,6 @@ class SeleniumJSEnvIntegrationTest {
     // Verify config is created correctly
     assertEquals("Script timeout should be 1 second", 1.second, config.timeoutConfig.script)
     assertEquals("Page timeout should be 1 second", 1.second, config.timeoutConfig.page)
-    assertFalse("Keep alive should be false by default", config.keepAlive)
     assertEquals("Log level should be Info by default", LogLevel.Info, config.logLevel)
   }
 }
