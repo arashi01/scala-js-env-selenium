@@ -1,68 +1,51 @@
-val commonSettings: Seq[Setting[_]] = Seq(
-  version := "2.0.0-SNAPSHOT",
-  organization := "org.scala-js",
-  scalaVersion := crossScalaVersions.value.head,
-  crossScalaVersions := Seq("2.12.20", "2.13.16"),
-  scalacOptions ++= Seq("-deprecation", "-feature", "-Xfatal-warnings"),
-
-  homepage := Some(url("http://scala-js.org/")),
-  licenses += ("BSD New",
-    url("https://github.com/scala-js/scala-js-env-selenium/blob/main/LICENSE")),
-  scmInfo := Some(ScmInfo(
-    url("https://github.com/scala-js/scala-js-env-selenium"),
-    "scm:git:git@github.com:scala-js/scala-js-env-selenium.git",
-    Some("scm:git:git@github.com:scala-js/scala-js-env-selenium.git"))),
-  testOptions += Tests.Argument(TestFramework("com.novocode.junit.JUnitFramework"), "-v", "-a")
+inThisBuild(
+  Seq(
+    version := "2.0.0-SNAPSHOT",
+    organization := "org.scala-js",
+    scalaVersion := crossScalaVersions.value.head,
+    crossScalaVersions := Seq("2.12.20", "2.13.16"),
+    homepage := Some(url("http://scala-js.org/")),
+    licenses += ("BSD New",
+      url("https://github.com/scala-js/scala-js-env-selenium/blob/main/LICENSE")),
+    scmInfo := Some(ScmInfo(
+      url("https://github.com/scala-js/scala-js-env-selenium"),
+      "scm:git:git@github.com:scala-js/scala-js-env-selenium.git",
+      Some("scm:git:git@github.com:scala-js/scala-js-env-selenium.git"))),
+  )
 )
 
 val dependencies = new {
+  val `scalajs-js-envs` = "org.scala-js" %% "scalajs-js-envs" % "1.4.0"
+  val `scalajs-js-envs-test-kit` = `scalajs-js-envs`.withName("scalajs-js-envs-test-kit")
   val `scala-js-plugin` = "org.scala-js" % "sbt-scalajs" % "1.20.1"
-  val `jsoniter-scala-core` =  "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-core" % "2.38.2"
+  val `selenium-java` = "org.seleniumhq.selenium" % "selenium-java" % "4.36.0"
+  val `jsoniter-scala-core` = "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-core" % "2.38.3"
   val `jsoniter-scala-macros` = `jsoniter-scala-core`.withName("jsoniter-scala-macros")
   val `junit-interface` = "com.novocode" % "junit-interface" % "0.11"
 }
 
-val mimaSettings = Seq(
-  mimaBinaryIssueFilters ++= BinaryIncompatibilities.SeleniumJSEnv,
-  mimaFailOnNoPrevious := false,
-  mimaPreviousArtifacts := {
-    // Released versions - will be Set("2.0.0", "2.0.1", etc.) after releases
-    val all: Set[String] = Set.empty
 
-    // Exclusion predicates per Scala binary version
-    // Example: Map("3" -> (_.startsWith("2.0."))) would exclude 2.0.x versions for Scala 3
-    val exclusions: Map[String, String => Boolean] = Map.empty
-
-    all
-      .filterNot(exclusions.getOrElse(scalaBinaryVersion.value, _ => false))
-      .map(v => organization.value %% name.value % v)
-  }
-)
-
-lazy val seleniumJSEnv: Project = project.
-  settings(commonSettings).
-  settings(mimaSettings).
-  settings(
-    name := "scalajs-env-selenium",
-    // The chrome driver seems to not deal with parallelism very well (#47).
-    (Test / parallelExecution) := false,
-    libraryDependencies ++= Seq(
-      /* Make sure selenium is before scalajs-envs-test-kit:
-       * It pulls in "closure-compiler-java-6" which in turn bundles some old
-       * guava stuff which in turn makes selenium fail.
-       */
-      "org.seleniumhq.selenium" % "selenium-java" % "4.36.0",
-      "org.scala-js" %% "scalajs-js-envs" % "1.4.0",
-      "com.google.jimfs" % "jimfs" % "1.3.1",
-      "org.scala-js" %% "scalajs-js-envs-test-kit" % "1.4.0" % Test,
-      "com.novocode" % "junit-interface" % "0.11" % Test,
-    ))
+val `scalajs-env-selenium`: Project =
+  project
+    .settings(mimaSettings)
+    .settings(compileSettings)
+    .settings(publishSettings)
+    .settings(testSettings)
+    .settings(
+      libraryDependencies ++= Seq(
+        dependencies.`selenium-java`,
+        dependencies.`scalajs-js-envs`,
+        dependencies.`scalajs-js-envs-test-kit` % Test,
+        dependencies.`junit-interface` % Test,
+      )
+    )
 
 val `sbt-selenium-env`: Project =
   project
     .enablePlugins(SbtPlugin)
-    .dependsOn(seleniumJSEnv)
-    .settings(commonSettings)
+    .dependsOn(`scalajs-env-selenium`)
+    .settings(compileSettings)
+    .settings(testSettings)
     .settings(scriptedTestSettings)
     .settings(addSbtPlugin(dependencies.`scala-js-plugin`))
     .settings(
@@ -76,7 +59,36 @@ val `sbt-selenium-env`: Project =
 val `scalajs-env-selenium-root` =
   project
     .in(file("."))
-    .aggregate(seleniumJSEnv, `sbt-selenium-env`)
+    .settings(publish / skip := true)
+    .aggregate(
+      `scalajs-env-selenium`,
+      `sbt-selenium-env`,
+    )
+
+
+def mimaSettings = Seq(
+  mimaBinaryIssueFilters ++= BinaryIncompatibilities.SeleniumJSEnv,
+  mimaFailOnNoPrevious := false,
+  mimaPreviousArtifacts := {
+    // Released versions - will be Set("2.0.0", "2.0.1", etc.) after releases
+    val all: Set[String] = Set.empty
+    // Exclusion predicates per Scala binary version
+    // Example: Map("3" -> (_.startsWith("2.0."))) would exclude 2.0.x versions for Scala 3
+    val exclusions: Map[String, String => Boolean] = Map.empty
+    all
+      .filterNot(exclusions.getOrElse(scalaBinaryVersion.value, _ => false))
+      .map(v => organization.value %% name.value % v)
+  }
+)
+
+def compileSettings = List(
+  scalacOptions ++= Seq("-deprecation", "-feature", "-Xfatal-warnings"),
+)
+
+def testSettings = List(
+  (Test / parallelExecution) := false, // The chrome driver seems to not deal with parallelism very well (#47).
+  testOptions += Tests.Argument(TestFramework("com.novocode.junit.JUnitFramework"), "-v", "-a"),
+)
 
 def scriptedTestSettings = List(
   scriptedLaunchOpts ++= List(
@@ -111,6 +123,11 @@ def publishSettings = List(
         <id>gzm0</id>
         <name>Tobias Schlatter</name>
         <url>https://github.com/gzm0/</url>
+      </developer>
+      <developer>
+        <id>arashi01</id>
+        <name>Ali Rashid</name>
+        <url>https://github.com/arashi01/</url>
       </developer>
     </developers>
     ),
