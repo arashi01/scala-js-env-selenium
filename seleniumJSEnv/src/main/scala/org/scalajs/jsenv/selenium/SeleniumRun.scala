@@ -166,12 +166,15 @@ private object SeleniumRun {
 
       val importMapTag: Option[String] = devServerHandleOpt.map { handle =>
         val resolver = effectiveConfig.moduleConfig.moduleResolver
-        val json = resolver.generateImportMap(handle.url)
-        // Helpful diagnostics
-        effectiveConfig.logger.info(s"Import map length: ${json.length}")
-        effectiveConfig.logger.debug(s"Import map JSON (trimmed 2KB): ${json.take(2048)}")
+
+        effectiveConfig.logger.info(s"Import map size: ${resolver.importMap.size}")
+
         // Inline the import map to avoid any fetch-ordering issues
-        if (json.nonEmpty) s"<script type='importmap'>$json</script>" else ""
+        if (resolver.importMap.nonEmpty) {
+          val json = resolver.generateImportMap(handle.url)
+          effectiveConfig.logger.debug(s"Import map JSON (trimmed 2KB): ${json.take(2048)}")
+          s"<script type='importmap'>$json</script>"
+        } else ""
       }
 
       val page = materializer.materialize("scalajsRun.html", htmlPage(fullInput, materializer, importMapTag, effectiveConfig))
