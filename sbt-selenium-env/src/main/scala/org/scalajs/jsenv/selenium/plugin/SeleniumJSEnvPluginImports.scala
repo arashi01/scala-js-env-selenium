@@ -20,6 +20,9 @@ object SeleniumJSEnvPluginImports {
     type ModuleKind = selenium.ModuleKind
     val ModuleKind: selenium.ModuleKind.type = selenium.ModuleKind
 
+    type ModuleLoadStrategy = selenium.ModuleLoadStrategy
+    val ModuleLoadStrategy: selenium.ModuleLoadStrategy.type = selenium.ModuleLoadStrategy
+
     type MobileDevice = selenium.MobileDevice
     val MobileDevice: selenium.MobileDevice.type = selenium.MobileDevice
 
@@ -41,8 +44,9 @@ object SeleniumJSEnvPluginImports {
   val seleniumHeadless = settingKey[Boolean]("Whether to run browser in headless mode (default: true)")
   val seleniumDriverProvider = settingKey[Selenium.DriverProvider]("Driver provider to use (default: DriverProvider.SeleniumManager)")
   val seleniumModuleKind = settingKey[Selenium.ModuleKind]("Module system to use (default: ModuleKind.ESModule)")
+  val seleniumModuleLoadStrategy = settingKey[Selenium.ModuleLoadStrategy]("Module loading strategy for handling dynamic imports (default: ModuleLoadStrategy.Auto)")
 
-  val seleniumServer = settingKey[Selenium.Server]("Server configuration (default: embedded with random port)")
+  val `seleniumServer` = settingKey[Selenium.Server]("Server configuration (default: embedded with random port)")
   val seleniumNodeModules = taskKey[Option[File]]("Node modules directory for import resolution")
 
   // Import map control with automatic fallback to NodeModuleDiscovery

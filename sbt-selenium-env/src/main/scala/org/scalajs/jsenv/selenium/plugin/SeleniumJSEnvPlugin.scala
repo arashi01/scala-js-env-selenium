@@ -12,11 +12,8 @@ import scala.concurrent.duration.*
 
 /** sbt plugin for the Selenium-based Scala.js environment. */
 object SeleniumJSEnvPlugin extends AutoPlugin {
-
   override def requires: Plugins = ScalaJSPlugin
-
   override def trigger: PluginTrigger = noTrigger
-
   val autoImport: SeleniumJSEnvPluginImports.type = SeleniumJSEnvPluginImports
 
   override def globalSettings: Seq[Setting[?]] = Seq(
@@ -30,6 +27,7 @@ object SeleniumJSEnvPlugin extends AutoPlugin {
     seleniumHeadless := true,
     seleniumDriverProvider := Selenium.DriverProvider.SeleniumManager,
     seleniumModuleKind := SeleniumModuleKind.ESModule,
+    seleniumModuleLoadStrategy := Selenium.ModuleLoadStrategy.Auto,
     seleniumServer := Selenium.Server.Embedded(None),
 
     seleniumNodeModules := findNodeModulesInParents((ThisProject / baseDirectory).value, (LocalRootProject / baseDirectory).value).find(_.exists),
@@ -67,6 +65,7 @@ object SeleniumJSEnvPlugin extends AutoPlugin {
       headless = (config / seleniumHeadless).value,
       driverProvider = (config / seleniumDriverProvider).value,
       moduleKind = (config / seleniumModuleKind).value,
+      moduleLoadingStrategy = (config / seleniumModuleLoadStrategy).value,
       serverConfig = (config / seleniumServer).value,
       nodeModules = (config / seleniumNodeModules).value,
       importMap = (config / seleniumImportMap).value,
@@ -95,7 +94,6 @@ object SeleniumJSEnvPlugin extends AutoPlugin {
         case Some(d) => (d / "node_modules") #:: traverse(d.getParentFile)
         case None => Stream.empty
       }
-
     traverse(currentDir)
   }
 

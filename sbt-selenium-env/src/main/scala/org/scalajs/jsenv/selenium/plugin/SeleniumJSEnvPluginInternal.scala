@@ -18,6 +18,7 @@ object SeleniumJSEnvPluginInternal {
                                 headless: Boolean,
                                 driverProvider: DriverProvider,
                                 moduleKind: ModuleKind,
+                                moduleLoadingStrategy: ModuleLoadStrategy,
                                 serverConfig: Server,
                                 nodeModules: Option[File],
                                 importMap: Map[String, String],
@@ -92,7 +93,8 @@ object SeleniumJSEnvPluginInternal {
       ),
       enableDevTools = enableDevTools,
       enableBiDi = enableBiDi,
-      biDiConfig = biDiConfig
+      biDiConfig = biDiConfig,
+      moduleLoadingStrategy = inputs.moduleLoadingStrategy
     )
   }
 

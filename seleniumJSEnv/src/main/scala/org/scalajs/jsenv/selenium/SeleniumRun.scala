@@ -4,14 +4,13 @@ import org.openqa.selenium._
 import org.scalajs.jsenv._
 
 import java.nio.file.Path
-import java.util.concurrent.{ConcurrentLinkedQueue, ExecutorService, Executors, TimeUnit}
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.{ConcurrentLinkedQueue, ExecutorService, Executors, TimeUnit}
 import scala.annotation.tailrec
-import scala.concurrent.{ExecutionContext, ExecutionContextExecutorService, Future}
-import scala.concurrent.blocking
-import scala.util.{Try, Success, Failure}
-import scala.util.control.NonFatal
 import scala.collection.JavaConverters._
+import scala.concurrent.{ExecutionContext, ExecutionContextExecutorService, Future, blocking}
+import scala.util.control.NonFatal
+import scala.util.{Failure, Success, Try}
 
 private object SeleniumRun {
   private val pollingThreadCounter = new java.util.concurrent.atomic.AtomicInteger(0)
@@ -160,9 +159,8 @@ private object SeleniumRun {
       val pollingEc = ExecutionContext.fromExecutorService(newPollingExecutor())
       pollingEcRef.set(Some(pollingEc))
 
-      // Create setup JS and inject environment variables/init script hooks
-      val setupJsScript = Input.Script(JSSetup.setupFile(enableCom))
-      val fullInput = setupJsScript +: input
+      // Create setup JS - will be handled specially in htmlPage to ensure it loads before ES modules
+      val setupJsPath = JSSetup.setupFile(enableCom, Nil, effectiveConfig.moduleLoadingStrategy)
 
       val importMapTag: Option[String] = devServerHandleOpt.map { handle =>
         val resolver = effectiveConfig.moduleConfig.moduleResolver
@@ -177,7 +175,7 @@ private object SeleniumRun {
         } else ""
       }
 
-      val page = materializer.materialize("scalajsRun.html", htmlPage(fullInput, materializer, importMapTag, effectiveConfig))
+      val page = materializer.materialize("scalajsRun.html", htmlPage(input, materializer, importMapTag, setupJsPath, effectiveConfig))
       effectiveConfig.logger.debug(s"Materialized HTML page at $page")
 
       val driver = effectiveConfig.browser.browser.createDriver(effectiveConfig.browser).asInstanceOf[WebDriver with JavascriptExecutor]
@@ -212,21 +210,38 @@ private object SeleniumRun {
     }
   }
 
-  private def htmlPage(fullInput: Seq[Input], materializer: FileMaterializer, importMapTag: Option[String], cfg: SeleniumConfig): String = {
-    //    val usesDevServer = cfg.moduleConfig.enableServer FIXME
-
+  private def htmlPage(fullInput: Seq[Input], materializer: FileMaterializer, importMapTag: Option[String],
+                       setupJsPath: Path, cfg: SeleniumConfig): String = {
     // Check for unsupported input types
     fullInput.collectFirst { case _: Input.CommonJSModule => () }.foreach { _ =>
       throw new UnsupportedInputException(fullInput)
     }
 
-    val tags = fullInput.map {
+    // Separate ES modules from regular scripts to control load order
+    val (esModules, regularScripts) = fullInput.partition {
+      case Input.ESModule(_) => true
+      case _ => false
+    }
+
+    // Create setup tag - MUST load before ES modules to provide window.__jsenv API
+    val setupTag = makeTag(setupJsPath, "text/javascript", materializer)
+
+    // Generate tags for regular scripts and ES modules
+    val regularScriptTags = regularScripts.map {
       case Input.Script(path) => makeTag(path, "text/javascript", materializer)
+      case other =>
+        cfg.logger.error(s"Unsupported input type: ${other.getClass.getSimpleName}. SeleniumJSEnv only supports Script and ESModule inputs.")
+        throw new UnsupportedInputException(fullInput)
+    }
+
+    val esModuleTags = esModules.map {
       case Input.ESModule(path) => makeTag(path, "module", materializer)
       case other =>
         cfg.logger.error(s"Unsupported input type: ${other.getClass.getSimpleName}. SeleniumJSEnv only supports Script and ESModule inputs.")
         throw new UnsupportedInputException(fullInput)
     }
+
+    // Environment variables injection
     val envScript = if (cfg.environmentVariables.nonEmpty) {
       val pairs = cfg.environmentVariables.map { case (k, v) =>
         val kk = Util.escapeJs(k)
@@ -235,7 +250,9 @@ private object SeleniumRun {
       }.mkString("\n        ")
       s"<script>\n        $pairs\n      </script>"
     } else ""
+
     val initScriptTag = cfg.initScript.fold("")(code => s"<script>\n      $code\n    </script>")
+
     val head =
       s"""
          |  <head>
@@ -244,13 +261,25 @@ private object SeleniumRun {
          |  </head>
          |""".stripMargin
 
+    // CRITICAL ORDER:
+    // 1. envScript - environment variables
+    // 2. initScriptTag - initialization code
+    // 3. setupTag - JSSetup providing window.__jsenv API
+    // 4. regularScriptTags - regular scripts
+    // 5. esModuleTags - ES modules (may have top-level imports that block)
+    val bodyScripts = List(
+      envScript,
+      initScriptTag,
+      setupTag,
+      regularScriptTags.mkString("\n    "),
+      esModuleTags.mkString("\n    ")
+    ).filter(_.nonEmpty).mkString("\n    ")
+
     s"""
        |<html>
        |$head
        |  <body>
-       |    $envScript
-       |    $initScriptTag
-       |    ${tags.mkString("\n    ")}
+       |    $bodyScripts
        |  </body>
        |</html>
        |""".stripMargin

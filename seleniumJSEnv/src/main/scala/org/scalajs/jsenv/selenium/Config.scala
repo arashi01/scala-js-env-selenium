@@ -128,6 +128,26 @@ object ModuleKind {
   case object ESModule extends ModuleKind
 }
 
+/** Module loading strategy for handling completion timing with dynamic imports. */
+sealed trait ModuleLoadStrategy extends Product with Serializable
+
+object ModuleLoadStrategy {
+
+  case object Auto extends ModuleLoadStrategy
+
+  /** Wait for `window.load` event before auto-completion, with configurable timeout.
+   *
+   * @param timeout Maximum time to wait for load event (default: 30 seconds).
+   *                If load doesn't occur within timeout, fail with an error.
+   */
+  final case class WaitForLoad(timeout: Int = 30) extends ModuleLoadStrategy {
+    require(timeout > 0, s"WaitForLoad timeout must be positive, got: $timeout")
+  }
+
+  /** Require explicit completion via API calls */
+  case object Manual extends ModuleLoadStrategy
+}
+
 sealed trait Server extends Product with Serializable
 
 object Server {
@@ -157,4 +177,5 @@ final case class SeleniumConfig(browser: BrowserConfig,
                                 logLevel: LogLevel = LogLevel.Info,
                                 environmentVariables: Map[String, String] = Map.empty,
                                 initScript: Option[String] = None,
+                                moduleLoadingStrategy: ModuleLoadStrategy = ModuleLoadStrategy.Auto,
                                 logger: Logger = Logger.Console)

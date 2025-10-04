@@ -45,10 +45,10 @@ private[selenium] object DevServer {
  * directory (if provided). It protects against path traversal and makes a best
  * effort attempt to set appropriate content types for JS/JSON/importmap/HTML/etc.
  */
-private[selenium] final class DevServer private (outputPath: Path,
-                                                 nodeModulesPath: Option[Path],
-                                                 port: Option[Int],
-                                                 logger: Logger) extends AutoCloseable {
+private[selenium] final class DevServer private(outputPath: Path,
+                                                nodeModulesPath: Option[Path],
+                                                port: Option[Int],
+                                                logger: Logger) extends AutoCloseable {
 
   private[this] val log: Logger = logger
 
@@ -99,7 +99,7 @@ private[selenium] final class DevServer private (outputPath: Path,
     }
   }
 
-  def stop(): Unit = synchronized (close())
+  def stop(): Unit = synchronized(close())
 
   override def close(): Unit = synchronized {
     val currentState: ServerState = serverState.getAndSet(null)
@@ -215,7 +215,7 @@ private[selenium] final class DevServer private (outputPath: Path,
         val bytes: Array[Byte] = Files.readAllBytes(file)
         val headers: Headers = exchange.getResponseHeaders
         headers.set("Content-Type", contentType)
-        headers.set("Content-Security-Policy", "default-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:*; script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:*")
+        headers.set("Content-Security-Policy", "default-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:* https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:* https:")
         headers.set("Cache-Control", "no-cache")
         headers.set("Access-Control-Allow-Origin", "*")
         headers.set("Access-Control-Allow-Methods", "GET, OPTIONS")
@@ -245,7 +245,7 @@ private[selenium] final class DevServer private (outputPath: Path,
         }
         val response: Array[Byte] = message.getBytes(StandardCharsets.UTF_8)
         exchange.getResponseHeaders.set("Content-Type", "text/plain; charset=utf-8")
-        exchange.getResponseHeaders.set("Content-Security-Policy", "default-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:*; script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:*")
+        exchange.getResponseHeaders.set("Content-Security-Policy", "default-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:* https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:* https:")
         exchange.sendResponseHeaders(code, response.length)
         val out: OutputStream = exchange.getResponseBody
         out.write(response)

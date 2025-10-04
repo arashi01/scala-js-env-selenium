@@ -4,17 +4,28 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 
 private[selenium] object JSSetup {
-  def setupFile(enableCom: Boolean, args: List[String] = Nil): Path = {
+  def setupFile(enableCom: Boolean, args: List[String] = Nil,
+                moduleLoadingStrategy: ModuleLoadStrategy = ModuleLoadStrategy.Auto): Path = {
     val path = Files.createTempFile("scalajs-setup-", ".js")
-    val contents = setupCode(enableCom, args).getBytes(StandardCharsets.UTF_8)
+    val contents = setupCode(enableCom, args, moduleLoadingStrategy).getBytes(StandardCharsets.UTF_8)
     Files.write(path, contents)
     path
   }
 
-  private def setupCode(enableCom: Boolean, args: List[String]): String = {
+  private def setupCode(enableCom: Boolean, args: List[String],
+                        moduleLoadingStrategy: ModuleLoadStrategy): String = {
     // Escape args for JS
     val argsArray = if (args.isEmpty) "[]" else {
       args.map(arg => "'" + Util.escapeJs(arg) + "'").mkString("[", ", ", "]")
+    }
+
+    val strategyConfig = moduleLoadingStrategy match {
+      case ModuleLoadStrategy.Auto =>
+        "{ type: 'auto' }"
+      case ModuleLoadStrategy.WaitForLoad(timeoutSeconds) =>
+        s"{ type: 'waitForLoad', timeout: $timeoutSeconds }"
+      case ModuleLoadStrategy.Manual =>
+        "{ type: 'manual' }"
     }
 
     s"""
@@ -114,7 +125,9 @@ private[selenium] object JSSetup {
        |      enabled: !disableAuto,
        |      pending: 0,
        |      idleTimer: null,
-       |      intervals: typeof Set === 'function' ? new Set() : []
+       |      intervals: typeof Set === 'function' ? new Set() : [],
+       |      waitForLoad: false,
+       |      completionDelay: 0
        |    };
        |
        |    if ($enableCom) {
@@ -170,7 +183,19 @@ private[selenium] object JSSetup {
        |    function attemptAutoCompletion(trigger) {
        |      if (!auto.enabled || window.__jsenv.complete) return;
        |      if (auto.pending > 0) return;
+       |      if (auto.waitForLoad) return;  // Wait for load event
        |      if (hasIntervals()) return;
+       |      
+       |      // Apply completion delay if configured
+       |      if (auto.completionDelay && auto.completionDelay > 0) {
+       |        var delay = auto.completionDelay;
+       |        auto.completionDelay = 0;  // Only delay once
+       |        nativeSetTimeout(function() {
+       |          attemptAutoCompletion(trigger + '-delayed');
+       |        }, delay);
+       |        return;
+       |      }
+       |      
        |      window.__jsenv.completeReason = trigger || 'auto';
        |      window.__ScalaJSTestCompleted();
        |    }
@@ -207,6 +232,110 @@ private[selenium] object JSSetup {
        |        disabledReason: auto.disabledReason || null
        |      };
        |    };
+       |
+       |    // Module loading strategy configuration
+       |    var moduleStrategy = $strategyConfig;
+       |    
+       |    // Manual completion control API
+       |    window.__jsenv.completeNow = function() {
+       |      if (!window.__jsenv.complete) {
+       |        window.__jsenv.completeReason = 'manual-immediate';
+       |        window.__ScalaJSTestCompleted();
+       |      }
+       |    };
+       |    
+       |    window.__jsenv.manualCompletion = function() {
+       |      // Disable auto-completion when this is called
+       |      auto.enabled = false;
+       |      auto.disabledReason = 'manual-completion-requested';
+       |      
+       |      // Return a completion function the test can call
+       |      return function complete() {
+       |        if (!window.__jsenv.complete) {
+       |          window.__jsenv.completeReason = 'manual';
+       |          window.__ScalaJSTestCompleted();
+       |        }
+       |      };
+       |    };
+       |    
+       |    window.__jsenv.waitBeforeCompletion = function(delayOrPromise) {
+       |      if (!auto.enabled) return Promise.resolve();
+       |      
+       |      // Disable auto-completion temporarily
+       |      auto.enabled = false;
+       |      auto.disabledReason = 'waiting-for-async';
+       |      
+       |      var promise;
+       |      if (typeof delayOrPromise === 'number') {
+       |        // It's a timeout in milliseconds
+       |        promise = new Promise(function(resolve) {
+       |          nativeSetTimeout(resolve, delayOrPromise);
+       |        });
+       |      } else if (delayOrPromise && typeof delayOrPromise.then === 'function') {
+       |        // It's already a promise
+       |        promise = delayOrPromise;
+       |      } else {
+       |        // No delay specified, resolve immediately
+       |        promise = Promise.resolve();
+       |      }
+       |      
+       |      return promise.then(function(result) {
+       |        // Re-enable and trigger completion check
+       |        auto.enabled = true;
+       |        delete auto.disabledReason;
+       |        scheduleIdleCheck('wait-complete');
+       |        return result;
+       |      }, function(error) {
+       |        // Also re-enable on error
+       |        auto.enabled = true;
+       |        delete auto.disabledReason;
+       |        scheduleIdleCheck('wait-error');
+       |        throw error;
+       |      });
+       |    };
+       |    
+       |    // Apply strategy-specific setup
+       |    if (moduleStrategy.type === 'waitForLoad') {
+       |      auto.waitForLoad = true;
+       |      var loadTimeoutSeconds = moduleStrategy.timeout || 30;
+       |      var loadTimeoutHandle = null;
+       |      
+       |      // Set up load event listener
+       |      var loadHandler = function() {
+       |        if (loadTimeoutHandle) {
+       |          clearTimeout(loadTimeoutHandle);
+       |          loadTimeoutHandle = null;
+       |        }
+       |        auto.waitForLoad = false;
+       |        scheduleIdleCheck('load-complete');
+       |      };
+       |      
+       |      window.addEventListener('load', loadHandler, { once: true });
+       |      
+       |      // Set up timeout to fail if load doesn't occur
+       |      loadTimeoutHandle = setTimeout(function() {
+       |        if (auto.waitForLoad) {
+       |          // Remove the load listener since we're timing out
+       |          window.removeEventListener('load', loadHandler);
+       |          auto.waitForLoad = false;
+       |          
+       |          // Record timeout error
+       |          var timeoutError = new Error(
+       |            'WaitForLoad strategy timeout: window.load event did not fire within ' + 
+       |            loadTimeoutSeconds + ' seconds. This usually indicates slow or blocked resource loading.'
+       |          );
+       |          timeoutError.name = 'WaitForLoadTimeoutError';
+       |          errors.push(timeoutError);
+       |          
+       |          // Trigger completion to report the error
+       |          scheduleIdleCheck('load-timeout');
+       |        }
+       |      }, loadTimeoutSeconds * 1000);
+       |      
+       |    } else if (moduleStrategy.type === 'manual') {
+       |      auto.enabled = false;
+       |      auto.disabledReason = 'manual-strategy';
+       |    }
        |
        |    if (!auto.enabled) {
        |      return;
