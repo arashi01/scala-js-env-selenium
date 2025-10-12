@@ -2,6 +2,9 @@ package org.scalajs.jsenv.selenium
 
 import org.junit.Test
 import org.junit.Assert._
+import java.nio.file.Files
+import scala.jdk.CollectionConverters.*
+import scala.concurrent.duration._
 
 class ManualCompletionTest {
 
@@ -22,8 +25,7 @@ class ManualCompletionTest {
 
   @Test
   def testDefaultConfiguration(): Unit = {
-    import scala.concurrent.duration._
-    
+
     val config = SeleniumConfig(
       browser = BrowserConfig(Browser.Chrome),
       moduleConfig = ModuleConfig(ModuleKind.ESModule),
@@ -122,8 +124,6 @@ class ManualCompletionTest {
 
   @Test
   def testJSSetupContainsManualCompletionAPI(): Unit = {
-    import java.nio.file.Files
-    import scala.collection.JavaConverters._
     
     val setupFile = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.Auto)
     val content = Files.readAllLines(setupFile).asScala.mkString("\n")
@@ -142,9 +142,6 @@ class ManualCompletionTest {
 
   @Test
   def testJSSetupAppliesStrategyConfiguration(): Unit = {
-    import java.nio.file.Files
-    import scala.collection.JavaConverters._
-    
     // Test Manual strategy
     val manualSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.Manual)
     val manualContent = Files.readAllLines(manualSetup).asScala.mkString("\n")
@@ -169,9 +166,6 @@ class ManualCompletionTest {
 
   @Test
   def testWaitForLoadTimeoutErrorGeneration(): Unit = {
-    import java.nio.file.Files
-    import scala.collection.JavaConverters._
-    
     // Generate a setup file with a very short timeout
     val setupFile = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.WaitForLoad(2))
     val content = Files.readAllLines(setupFile).asScala.mkString("\n")

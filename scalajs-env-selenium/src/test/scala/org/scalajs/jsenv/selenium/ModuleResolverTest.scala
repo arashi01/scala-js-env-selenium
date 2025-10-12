@@ -1,7 +1,7 @@
 package org.scalajs.jsenv.selenium
 
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.Assert._
 
 class ModuleResolverTest {
 

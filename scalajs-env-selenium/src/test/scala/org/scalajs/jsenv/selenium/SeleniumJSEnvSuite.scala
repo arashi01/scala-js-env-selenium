@@ -20,14 +20,13 @@ object SeleniumJSEnvSuite {
    */
   def createTestEnv(): SeleniumJSEnv = {
     // Check environment for browser preference
-    val browserName = sys.env.getOrElse("SELENIUM_TEST_BROWSER", "firefox").toLowerCase
+    val browserName = sys.env.getOrElse("SJS_TEST_BROWSER", "firefox").toLowerCase
 
     val browser = browserName match {
-      case "firefox" => Browser.Firefox
       case "chrome" => Browser.Chrome
       case "edge" => Browser.Edge
       case "safari" => Browser.Safari
-      case _ => Browser.Chrome // default
+      case _ => Browser.Firefox
     }
 
     // Configure default timeouts for test environment

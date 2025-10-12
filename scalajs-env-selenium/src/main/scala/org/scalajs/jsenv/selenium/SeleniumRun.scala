@@ -7,7 +7,7 @@ import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.{ConcurrentLinkedQueue, ExecutorService, Executors, TimeUnit}
 import scala.annotation.tailrec
-import scala.collection.JavaConverters._
+import scala.jdk.CollectionConverters._
 import scala.concurrent.{ExecutionContext, ExecutionContextExecutorService, Future, blocking}
 import scala.util.control.NonFatal
 import scala.util.{Failure, Success, Try}
@@ -19,7 +19,7 @@ private object SeleniumRun {
   private val newline: String = System.lineSeparator()
 
   private def newPollingExecutor(): ExecutorService =
-    Executors.newSingleThreadExecutor { runnable: Runnable =>
+    Executors.newSingleThreadExecutor { (runnable: Runnable) =>
       val threadId = pollingThreadCounter.incrementAndGet()
       val thread = new Thread(runnable, s"selenium-jsenv-run-$threadId")
       thread.setDaemon(true)
@@ -312,7 +312,7 @@ private object SeleniumRun {
       pollLoop()
     }(pollingEc)
 
-    val future: Future[Unit] = handler.transform({ outcome: Try[Unit] =>
+    val future: Future[Unit] = handler.transform((outcome: Try[Unit]) => {
       cleanup()
       outcome
     })(SeleniumRun.callbackEc)

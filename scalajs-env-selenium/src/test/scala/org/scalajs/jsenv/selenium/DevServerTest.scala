@@ -1,12 +1,12 @@
 package org.scalajs.jsenv.selenium
 
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.Assert._
-import java.nio.file.{Files, Paths}
-import java.nio.charset.StandardCharsets
-import java.net.http.{HttpClient, HttpRequest, HttpResponse}
+
 import java.net.URI
-import scala.util.Try
+import java.net.http.{HttpClient, HttpRequest, HttpResponse}
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
 
 class DevServerTest {
 

@@ -1,15 +1,14 @@
 package org.scalajs.jsenv.selenium
 
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.Assert._
 import org.scalajs.jsenv.{Input, RunConfig}
+
 import java.net.ServerSocket
-import java.nio.file.{Files, Path}
 import java.nio.charset.StandardCharsets
-import scala.concurrent.{Await, Future}
-import scala.concurrent.duration._
-import scala.concurrent.ExecutionContext.Implicits.global
-import scala.collection.mutable.ListBuffer
+import java.nio.file.{Files, Path}
+import scala.concurrent.Await
+import scala.concurrent.duration.*
 
 /** Integration tests for DevServerPool with actual SeleniumRun instances.
   *

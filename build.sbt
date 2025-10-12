@@ -3,18 +3,21 @@ inThisBuild(
     version := "2.0.0-SNAPSHOT",
     organization := "org.scala-js",
     scalaVersion := crossScalaVersions.value.head,
-    crossScalaVersions := Seq("2.12.20", "2.13.16"),
+    crossScalaVersions := Seq("2.12.20", "2.13.17"),
     homepage := Some(url("http://scala-js.org/")),
-    licenses += ("BSD New",
-      url("https://github.com/scala-js/scala-js-env-selenium/blob/main/LICENSE")),
+    licenses += ("BSD New", url("https://github.com/scala-js/scala-js-env-selenium/blob/main/LICENSE")),
     scmInfo := Some(ScmInfo(
       url("https://github.com/scala-js/scala-js-env-selenium"),
       "scm:git:git@github.com:scala-js/scala-js-env-selenium.git",
       Some("scm:git:git@github.com:scala-js/scala-js-env-selenium.git"))),
+    semanticdbEnabled := true,
+    semanticdbVersion := scalafixSemanticdb.revision,
+    versionScheme := Some("semver-spec"),
   )
 )
 
 val dependencies = new {
+  val `scala-collection-compat` = "org.scala-lang.modules" %% "scala-collection-compat" % "2.14.0"
   val `scalajs-js-envs` = "org.scala-js" %% "scalajs-js-envs" % "1.4.0"
   val `scalajs-js-envs-test-kit` = `scalajs-js-envs`.withName("scalajs-js-envs-test-kit")
   val `scala-js-plugin` = "org.scala-js" % "sbt-scalajs" % "1.20.1"
@@ -24,7 +27,6 @@ val dependencies = new {
   val `junit-interface` = "com.novocode" % "junit-interface" % "0.11"
 }
 
-
 val `scalajs-env-selenium`: Project =
   project
     .settings(mimaSettings)
@@ -33,6 +35,7 @@ val `scalajs-env-selenium`: Project =
     .settings(testSettings)
     .settings(
       libraryDependencies ++= Seq(
+        dependencies.`scala-collection-compat`,
         dependencies.`selenium-java`,
         dependencies.`scalajs-js-envs`,
         dependencies.`scalajs-js-envs-test-kit` % Test,
@@ -43,11 +46,12 @@ val `scalajs-env-selenium`: Project =
 val `sbt-selenium-env`: Project =
   project
     .enablePlugins(SbtPlugin)
-    .dependsOn(`scalajs-env-selenium`)
+    .dependsOn(`scalajs-env-selenium` % "compile->compile;test->test")
     .settings(compileSettings)
     .settings(testSettings)
     .settings(scriptedTestSettings)
     .settings(addSbtPlugin(dependencies.`scala-js-plugin`))
+    .settings(crossScalaVersions ~= (_.filter(_.startsWith("2.12."))))
     .settings(
       libraryDependencies ++= List(
         dependencies.`jsoniter-scala-core`,
@@ -60,11 +64,11 @@ val `scalajs-env-selenium-root` =
   project
     .in(file("."))
     .settings(publish / skip := true)
+    .settings(crossScalaVersions := Nil)
     .aggregate(
       `scalajs-env-selenium`,
       `sbt-selenium-env`,
     )
-
 
 def mimaSettings = Seq(
   mimaBinaryIssueFilters ++= BinaryIncompatibilities.SeleniumJSEnv,
@@ -82,7 +86,17 @@ def mimaSettings = Seq(
 )
 
 def compileSettings = List(
-  scalacOptions ++= Seq("-deprecation", "-feature", "-Xfatal-warnings"),
+  scalacOptions ++= Seq(
+    "-deprecation",
+    "-feature",
+    "-Xfatal-warnings",
+    "-Xsource:3",
+    "-Wconf:msg=access modifiers for `copy` method:s", // Disable warning for Scala 3 generated `copy` method visibility
+  ),
+  scalacOptions += {
+    if (scalaVersion.value.startsWith("2.12"))
+      "-Ywarn-unused-import" else "-Wunused:imports"
+  },
 )
 
 def testSettings = List(

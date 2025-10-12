@@ -1,15 +1,15 @@
 package org.scalajs.jsenv.selenium
 
-import org.openqa.selenium._
-import org.openqa.selenium.chrome._
+import org.openqa.selenium.*
+import org.openqa.selenium.chrome.*
 import org.openqa.selenium.chromium.ChromiumOptions
-import org.openqa.selenium.edge._
-import org.openqa.selenium.firefox._
-import org.openqa.selenium.remote._
-import org.openqa.selenium.safari._
+import org.openqa.selenium.edge.*
+import org.openqa.selenium.firefox.*
+import org.openqa.selenium.remote.*
+import org.openqa.selenium.safari.*
 
 import java.nio.file.Path
-import scala.util.{Try, Success, Failure}
+import scala.util.Try
 
 sealed abstract class Browser(val name: String) extends Product with Serializable {
   def createDriver(config: BrowserConfig): WebDriver

@@ -1,15 +1,15 @@
 package org.scalajs.jsenv.selenium
 
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.Assert._
-import org.openqa.selenium.WebDriver
-import org.openqa.selenium.chrome.ChromeDriver
-import org.openqa.selenium.firefox.FirefoxDriver
-import org.openqa.selenium.edge.EdgeDriver
-import org.openqa.selenium.safari.SafariDriver
 import org.openqa.selenium.Platform
+import org.openqa.selenium.chrome.ChromeDriver
+import org.openqa.selenium.edge.EdgeDriver
+import org.openqa.selenium.firefox.FirefoxDriver
+import org.openqa.selenium.safari.SafariDriver
+
+import java.net.URI
 import java.nio.file.Paths
-import java.net.{URI, URL}
 
 class BrowserTest {
 

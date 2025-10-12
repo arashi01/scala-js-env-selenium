@@ -1,15 +1,16 @@
 package org.scalajs.jsenv.selenium
 
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.Assert._
 import org.scalajs.jsenv.{Input, RunConfig}
-import java.nio.file.{Files, Path}
-import java.nio.charset.StandardCharsets
+
 import java.io.{ByteArrayOutputStream, PrintStream}
-import scala.concurrent.{Await, Future, TimeoutException}
-import scala.concurrent.duration._
-import scala.util.{Try, Success, Failure}
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Path}
 import scala.collection.mutable.ListBuffer
+import scala.concurrent.duration.*
+import scala.concurrent.{Await, TimeoutException}
+import scala.util.{Failure, Success, Try}
 
 /** Comprehensive integration tests for BiDi functionality with real Selenium
   * environments
@@ -576,7 +577,7 @@ class BiDiIntegrationTest {
   captureScriptMessages: Boolean = false,
       biDiPreloadScripts: Seq[String] = Seq.empty
   ): SeleniumConfig = {
-    import scala.concurrent.duration._
+    import scala.concurrent.duration.*
 
     val biDiConfig = BiDiConfig(
       forwardConsoleLogs = forwardBrowserLogs,

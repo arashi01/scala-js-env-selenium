@@ -1,11 +1,12 @@
 package org.scalajs.jsenv.selenium
 
-import org.scalajs.jsenv._
 import org.junit.Test
-import java.nio.file.{Files, Paths}
+import org.scalajs.jsenv.*
+
 import java.nio.charset.StandardCharsets
-import scala.concurrent.duration._
+import java.nio.file.Files
 import scala.concurrent.Await
+import scala.concurrent.duration.*
 
 class SmokeTest {
   
