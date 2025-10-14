@@ -3,8 +3,6 @@ package org.scalajs.jsenv.selenium.plugin
 import org.scalajs.jsenv.selenium
 import sbt.{File, settingKey, taskKey}
 
-import scala.concurrent.duration.FiniteDuration
-
 object SeleniumJSEnvPluginImports {
 
   object Selenium {
@@ -66,8 +64,6 @@ object SeleniumJSEnvPluginImports {
   val seleniumCaptureScriptMessages = settingKey[Boolean]("Capture BiDi script channel messages (default: false)")
   val seleniumBiDiPreloadScripts = settingKey[Seq[String]]("JavaScript preload functions to inject via BiDi (default: Nil)")
   val seleniumWindowSize = settingKey[Option[(Int, Int)]]("Browser window size (width, height)")
-  val seleniumScriptTimeout = settingKey[FiniteDuration]("Script timeout (default: 30s)")
-  val seleniumPageLoadTimeout = settingKey[FiniteDuration]("Page load timeout (default: 30s)")
-  val seleniumImplicitWait = settingKey[Option[FiniteDuration]]("Implicit wait timeout (default: None)")
+  val seleniumTimeout = settingKey[Selenium.TimeoutConfig]("Timeout configuration applied to WebDriver and module loading (default: (30s, 30s, 'None', 30s))")
 
 }

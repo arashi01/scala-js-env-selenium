@@ -96,9 +96,7 @@ lazy val esModules = (project in file("es-modules"))
       seleniumCaptureScriptMessages.value,
       seleniumBiDiPreloadScripts.value,
       seleniumWindowSize.value,
-      seleniumScriptTimeout.value,
-      seleniumPageLoadTimeout.value,
-      seleniumImplicitWait.value
+      seleniumTimeout.value
     ),
     seleniumJSEnvConfig := {
       val log = streams.value.log
@@ -166,9 +164,7 @@ lazy val jscom = (project in file("jscom"))
       seleniumCaptureScriptMessages.value,
       seleniumBiDiPreloadScripts.value,
       seleniumWindowSize.value,
-      seleniumScriptTimeout.value,
-      seleniumPageLoadTimeout.value,
-      seleniumImplicitWait.value
+      seleniumTimeout.value
     ),
     seleniumJSEnvConfig := {
       val log = streams.value.log
@@ -230,9 +226,7 @@ lazy val multiLevelA = (project in file("multi-level/project-a"))
       seleniumCaptureScriptMessages.value,
       seleniumBiDiPreloadScripts.value,
       seleniumWindowSize.value,
-      seleniumScriptTimeout.value,
-      seleniumPageLoadTimeout.value,
-      seleniumImplicitWait.value
+      seleniumTimeout.value
     ),
     seleniumJSEnvConfig := {
       val log = streams.value.log
@@ -296,9 +290,7 @@ lazy val multiLevelB = (project in file("multi-level/project-b"))
       seleniumCaptureScriptMessages.value,
       seleniumBiDiPreloadScripts.value,
       seleniumWindowSize.value,
-      seleniumScriptTimeout.value,
-      seleniumPageLoadTimeout.value,
-      seleniumImplicitWait.value
+      seleniumTimeout.value
     ),
     seleniumJSEnvConfig := {
       val log = streams.value.log

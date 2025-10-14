@@ -1,14 +1,11 @@
 package org.scalajs.jsenv.selenium.plugin
 
-import org.scalajs.jsenv.selenium.{ModuleKind as SeleniumModuleKind, SeleniumJSEnv as CoreSeleniumJSEnv}
 import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginImports.*
 import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginImports.Selenium.*
 import org.scalajs.sbtplugin.ScalaJSPlugin
 import org.scalajs.sbtplugin.ScalaJSPlugin.autoImport.*
 import sbt.*
 import sbt.Keys.*
-
-import scala.concurrent.duration.*
 
 /** sbt plugin for the Selenium-based Scala.js environment. */
 object SeleniumJSEnvPlugin extends AutoPlugin {
@@ -26,11 +23,11 @@ object SeleniumJSEnvPlugin extends AutoPlugin {
     seleniumBrowser := Browser.Chrome,
     seleniumHeadless := true,
     seleniumDriverProvider := Selenium.DriverProvider.SeleniumManager,
-    seleniumModuleKind := SeleniumModuleKind.ESModule,
+    seleniumModuleKind := Selenium.ModuleKind.ESModule,
     seleniumModuleLoadStrategy := Selenium.ModuleLoadStrategy.Auto,
     seleniumServer := Selenium.Server.Embedded(None),
 
-    seleniumNodeModules := findNodeModulesInParents((ThisProject / baseDirectory).value, (LocalRootProject / baseDirectory).value).find(_.exists),
+    seleniumNodeModules := findNodeModulesInParents((ThisProject / baseDirectory).value, (LocalRootProject / baseDirectory).value),
     seleniumPageLoadStrategy := PageLoadStrategy.Normal,
     seleniumProxy := None,
     seleniumMobileEmulationPreset := None,
@@ -44,9 +41,12 @@ object SeleniumJSEnvPlugin extends AutoPlugin {
     seleniumCaptureScriptMessages := false,
     seleniumBiDiPreloadScripts := Seq.empty,
     seleniumWindowSize := None,
-    seleniumScriptTimeout := 30.seconds,
-    seleniumPageLoadTimeout := 30.seconds,
-    seleniumImplicitWait := None,
+    seleniumTimeout := TimeoutConfig(
+      script = 30,
+      page = 30,
+      implicitWait = None,
+      moduleLoadWait = 30
+    ),
 
     // Import map with automatic fallback to NodeModuleDiscovery
     seleniumImportMap := {
@@ -82,26 +82,24 @@ object SeleniumJSEnvPlugin extends AutoPlugin {
       captureScriptMessages = (config / seleniumCaptureScriptMessages).value,
       biDiPreloadScripts = (config / seleniumBiDiPreloadScripts).value,
       windowSize = (config / seleniumWindowSize).value,
-      scriptTimeout = (config / seleniumScriptTimeout).value,
-      pageLoadTimeout = (config / seleniumPageLoadTimeout).value,
-      implicitWait = (config / seleniumImplicitWait).value
+      timeoutConfig = (config / seleniumTimeout).value
     )
   }
 
-  private def findNodeModulesInParents(currentDir: File, rootDir: File): Stream[File] = {
+  private def findNodeModulesInParents(currentDir: File, rootDir: File): Option[File] = {
     def traverse(dir: File): Stream[File] =
       Option(dir).filter(_ != rootDir.getParentFile) match {
         case Some(d) => (d / "node_modules") #:: traverse(d.getParentFile)
         case None => Stream.empty
       }
-    traverse(currentDir)
+    traverse(currentDir).find(_.exists)
   }
 
-  def seleniumEnv(config: Configuration): Def.Initialize[Task[CoreSeleniumJSEnv]] = Def.task {
+  def seleniumEnv(config: Configuration): Def.Initialize[Task[SeleniumJSEnv]] = Def.task {
     val log = (config / streams).value.log
     val inputs = configInputsTask(config).value
     val seleniumConfig = SeleniumJSEnvPluginInternal.buildConfig(inputs, log)
-    new CoreSeleniumJSEnv(seleniumConfig)
+    new SeleniumJSEnv(seleniumConfig)
   }.tag(SeleniumJSEnvPluginInternal.SeleniumEnvTag)
 
   override def projectSettings: Seq[Setting[?]] =

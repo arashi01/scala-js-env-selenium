@@ -4,7 +4,6 @@ import org.junit.Test
 import org.junit.Assert._
 import java.nio.file.Files
 import scala.jdk.CollectionConverters.*
-import scala.concurrent.duration._
 
 class ManualCompletionTest {
 
@@ -13,14 +12,7 @@ class ManualCompletionTest {
     // Verify all strategy types are available
     assertNotNull("Auto strategy should exist", ModuleLoadStrategy.Auto)
     assertNotNull("Manual strategy should exist", ModuleLoadStrategy.Manual)
-    
-    // Test WaitForLoad creation with default timeout
-    val defaultLoad = ModuleLoadStrategy.WaitForLoad()
-    assertEquals("Default timeout should be 30 seconds", 30, defaultLoad.timeout)
-    
-    // Test WaitForLoad with custom timeout
-    val customLoad = ModuleLoadStrategy.WaitForLoad(60)
-    assertEquals("Custom timeout should be 60 seconds", 60, customLoad.timeout)
+    assertNotNull("WaitForLoad strategy should exist", ModuleLoadStrategy.WaitForLoad)
   }
 
   @Test
@@ -29,7 +21,7 @@ class ManualCompletionTest {
     val config = SeleniumConfig(
       browser = BrowserConfig(Browser.Chrome),
       moduleConfig = ModuleConfig(ModuleKind.ESModule),
-      timeoutConfig = TimeoutConfig(30.seconds, 30.seconds)
+  timeoutConfig = TimeoutConfig(script = 30, page = 30)
     )
     
     assertEquals("Default strategy should be Auto", 
@@ -39,12 +31,10 @@ class ManualCompletionTest {
 
   @Test
   def testCustomStrategyConfiguration(): Unit = {
-    import scala.concurrent.duration._
-    
     val config = SeleniumConfig(
       browser = BrowserConfig(Browser.Chrome),
       moduleConfig = ModuleConfig(ModuleKind.ESModule),
-      timeoutConfig = TimeoutConfig(30.seconds, 30.seconds),
+      timeoutConfig = TimeoutConfig(script = 30, page = 30),
       moduleLoadingStrategy = ModuleLoadStrategy.Manual
     )
     
@@ -55,64 +45,58 @@ class ManualCompletionTest {
 
   @Test
   def testWaitForLoadConfiguration(): Unit = {
-    import scala.concurrent.duration._
-    
-    // Test with default timeout
+    val defaultTimeouts = TimeoutConfig(script = 30, page = 30)
+
     val defaultConfig = SeleniumConfig(
       browser = BrowserConfig(Browser.Chrome),
       moduleConfig = ModuleConfig(ModuleKind.ESModule),
-      timeoutConfig = TimeoutConfig(30.seconds, 30.seconds),
-      moduleLoadingStrategy = ModuleLoadStrategy.WaitForLoad()
+      timeoutConfig = defaultTimeouts,
+      moduleLoadingStrategy = ModuleLoadStrategy.WaitForLoad
     )
-    
-    defaultConfig.moduleLoadingStrategy match {
-      case ModuleLoadStrategy.WaitForLoad(timeout) =>
-        assertEquals("Default timeout should be 30 seconds", 30, timeout)
-      case other =>
-        fail(s"Expected WaitForLoad but got $other")
-    }
-    
+
+    assertEquals("Strategy should be WaitForLoad", ModuleLoadStrategy.WaitForLoad, defaultConfig.moduleLoadingStrategy)
+    assertEquals("Default module load timeout should be 30 seconds", 30, defaultConfig.timeoutConfig.moduleLoadWait)
+
     // Test with custom timeout
     val customConfig = SeleniumConfig(
       browser = BrowserConfig(Browser.Chrome),
       moduleConfig = ModuleConfig(ModuleKind.ESModule),
-      timeoutConfig = TimeoutConfig(30.seconds, 30.seconds),
-      moduleLoadingStrategy = ModuleLoadStrategy.WaitForLoad(60)
+      timeoutConfig = defaultTimeouts.copy(moduleLoadWait = 60),
+      moduleLoadingStrategy = ModuleLoadStrategy.WaitForLoad
     )
-    
-    customConfig.moduleLoadingStrategy match {
-      case ModuleLoadStrategy.WaitForLoad(timeout) =>
-        assertEquals("Custom timeout should be 60 seconds", 60, timeout)
-      case other =>
-        fail(s"Expected WaitForLoad but got $other")
-    }
+
+    assertEquals("Strategy should be WaitForLoad", ModuleLoadStrategy.WaitForLoad, customConfig.moduleLoadingStrategy)
+    assertEquals("Custom module load timeout should be 60 seconds", 60, customConfig.timeoutConfig.moduleLoadWait)
   }
   
   @Test(expected = classOf[IllegalArgumentException])
   def testWaitForLoadRejectsInvalidTimeout(): Unit = {
     // Should throw IllegalArgumentException for non-positive timeout
-    ModuleLoadStrategy.WaitForLoad(0)
+    TimeoutConfig(script = 30, page = 30, moduleLoadWait = 0)
   }
   
   @Test(expected = classOf[IllegalArgumentException])
   def testWaitForLoadRejectsNegativeTimeout(): Unit = {
     // Should throw IllegalArgumentException for negative timeout
-    ModuleLoadStrategy.WaitForLoad(-5)
+    TimeoutConfig(script = 30, page = 30, moduleLoadWait = -5)
   }
 
   @Test
   def testJSSetupGeneratesCorrectStrategyConfig(): Unit = {
     // Test that JSSetup generates the correct JavaScript for each strategy
-    val autoSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.Auto)
+    val defaultTimeouts = TimeoutConfig(script = 30, page = 30)
+    val customTimeouts = defaultTimeouts.copy(moduleLoadWait = 45)
+
+    val autoSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.Auto, defaultTimeouts)
     assertTrue("Auto setup file should exist", autoSetup.toFile.exists())
-    
-    val manualSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.Manual)
+
+    val manualSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.Manual, defaultTimeouts)
     assertTrue("Manual setup file should exist", manualSetup.toFile.exists())
-    
-    val waitForLoadSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.WaitForLoad())
+
+    val waitForLoadSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.WaitForLoad, defaultTimeouts)
     assertTrue("WaitForLoad setup file should exist", waitForLoadSetup.toFile.exists())
-    
-    val waitForLoadCustomSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.WaitForLoad(45))
+
+    val waitForLoadCustomSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.WaitForLoad, customTimeouts)
     assertTrue("WaitForLoad with custom timeout setup file should exist", waitForLoadCustomSetup.toFile.exists())
     
     // Cleanup
@@ -125,7 +109,7 @@ class ManualCompletionTest {
   @Test
   def testJSSetupContainsManualCompletionAPI(): Unit = {
     
-    val setupFile = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.Auto)
+  val setupFile = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.Auto, TimeoutConfig(script = 30, page = 30))
     val content = Files.readAllLines(setupFile).asScala.mkString("\n")
     
     // Check that the manual completion API methods are present
@@ -143,21 +127,23 @@ class ManualCompletionTest {
   @Test
   def testJSSetupAppliesStrategyConfiguration(): Unit = {
     // Test Manual strategy
-    val manualSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.Manual)
+  val defaultTimeouts = TimeoutConfig(script = 30, page = 30)
+
+  val manualSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.Manual, defaultTimeouts)
     val manualContent = Files.readAllLines(manualSetup).asScala.mkString("\n")
     assertTrue("Manual strategy should set type to 'manual'", 
       manualContent.contains("{ type: 'manual' }"))
     manualSetup.toFile.delete()
     
     // Test WaitForLoad strategy with default timeout
-    val waitLoadSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.WaitForLoad())
+  val waitLoadSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.WaitForLoad, defaultTimeouts)
     val waitLoadContent = Files.readAllLines(waitLoadSetup).asScala.mkString("\n")
     assertTrue("WaitForLoad strategy should set type to 'waitForLoad' with timeout", 
       waitLoadContent.contains("{ type: 'waitForLoad', timeout: 30 }"))
     waitLoadSetup.toFile.delete()
     
     // Test WaitForLoad strategy with custom timeout
-    val customTimeoutSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.WaitForLoad(45))
+  val customTimeoutSetup = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.WaitForLoad, defaultTimeouts.copy(moduleLoadWait = 45))
     val customTimeoutContent = Files.readAllLines(customTimeoutSetup).asScala.mkString("\n")
     assertTrue("WaitForLoad strategy with custom timeout should set correct timeout value", 
       customTimeoutContent.contains("{ type: 'waitForLoad', timeout: 45 }"))
@@ -167,7 +153,7 @@ class ManualCompletionTest {
   @Test
   def testWaitForLoadTimeoutErrorGeneration(): Unit = {
     // Generate a setup file with a very short timeout
-    val setupFile = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.WaitForLoad(2))
+  val setupFile = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.WaitForLoad, TimeoutConfig(script = 30, page = 30, moduleLoadWait = 2))
     val content = Files.readAllLines(setupFile).asScala.mkString("\n")
     
     // Verify timeout logic is present

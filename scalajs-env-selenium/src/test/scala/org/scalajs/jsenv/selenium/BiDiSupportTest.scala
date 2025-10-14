@@ -227,8 +227,8 @@ class BiDiSupportTest {
       serverConfig = Server.Disabled
     )
     val timeoutCfg = TimeoutConfig(
-      script = 5.seconds,
-      page = 5.seconds
+      script = 5,
+      page = 5
     )
     SeleniumConfig(
       browser = browserCfg,

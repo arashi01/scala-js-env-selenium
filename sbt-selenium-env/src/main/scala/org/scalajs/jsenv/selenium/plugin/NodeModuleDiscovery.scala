@@ -12,8 +12,8 @@ import scala.util.{Try, Using}
 /** Best-effort Node.js module discovery and import map generation for sbt builds.
  *
  * The plugin inspects `node_modules` to produce stable import maps that favour
- * browser-friendly module resolutions while. We keep all the dirty parsing logic
- * here to avoid bloating the core runtime.
+ * browser-friendly module resolutions. We keep all the dirty parsing logic
+ * here.
  */
 object NodeModuleDiscovery {
 
@@ -61,7 +61,6 @@ object NodeModuleDiscovery {
           if (!in.isNextToken('}')) {
             in.rollbackToken()
             var continue = true
-            // while-loop retained for streaming JSON performance
             while (continue) {
               val key = in.readKeyAsString()
               val v = decodeValue(in, default)
@@ -78,7 +77,6 @@ object NodeModuleDiscovery {
           if (!in.isNextToken(']')) {
             in.rollbackToken()
             var continue = true
-            // while-loop retained for streaming JSON performance
             while (continue) {
               lb += decodeValue(in, default)
               if (!in.isNextToken(',')) {
@@ -107,7 +105,6 @@ object NodeModuleDiscovery {
       case ExportArray(values) =>
         out.writeArrayStart()
         var i = 0
-        // while-loop retained for streaming JSON performance
         while (i < values.size) {
           encodeValue(values(i), out)
           i += 1
@@ -318,7 +315,7 @@ object NodeModuleDiscovery {
       if (subpaths.nonEmpty) {
         subpaths.flatMap { case (k, v) =>
           selectPath(dir, v).map { p => (k, p) }
-        }.toMap
+        }
       } else {
         // Treat as conditional export for '.'
         selectPath(dir, ExportObject(others)).map(p => Map("." -> p)).getOrElse(Map.empty)

@@ -5,8 +5,6 @@ import sbt.Tags
 import sbt.util.Logger
 
 import java.io.File
-import scala.concurrent.duration.FiniteDuration
-
 /** Internal helpers shared between the plugin implementation and scripted tests. */
 object SeleniumJSEnvPluginInternal {
 
@@ -35,9 +33,7 @@ object SeleniumJSEnvPluginInternal {
                                 captureScriptMessages: Boolean,
                                 biDiPreloadScripts: Seq[String],
                                 windowSize: Option[(Int, Int)],
-                                scriptTimeout: FiniteDuration,
-                                pageLoadTimeout: FiniteDuration,
-                                implicitWait: Option[FiniteDuration])
+                                timeoutConfig: TimeoutConfig)
 
   /** Build a `SeleniumConfig` from the provided inputs. */
   def buildConfig(inputs: ConfigInputs, log: Logger): SeleniumConfig = {
@@ -86,11 +82,7 @@ object SeleniumJSEnvPluginInternal {
         nodeModulesPath = inputs.nodeModules.map(_.toPath),
         serverConfig = inputs.serverConfig
       ),
-      timeoutConfig = TimeoutConfig(
-        script = inputs.scriptTimeout,
-        page = inputs.pageLoadTimeout,
-        implicitWait = inputs.implicitWait
-      ),
+      timeoutConfig = inputs.timeoutConfig,
       enableDevTools = enableDevTools,
       enableBiDi = enableBiDi,
       biDiConfig = biDiConfig,

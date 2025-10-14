@@ -6,8 +6,6 @@ import org.scalajs.jsenv.selenium.*
 import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginImports.Selenium
 import org.scalajs.jsenv.selenium.plugin.TestUtilities.TestLogger
 
-import scala.concurrent.duration.*
-
 class SeleniumJSEnvPluginInternalTest {
 
   private val logger = new TestLogger
@@ -36,9 +34,11 @@ class SeleniumJSEnvPluginInternalTest {
       captureScriptMessages = false,
       biDiPreloadScripts = Seq.empty,
       windowSize = None,
-      scriptTimeout = 30.seconds,
-      pageLoadTimeout = 30.seconds,
-      implicitWait = None
+      timeoutConfig = TimeoutConfig(
+        script = 30,
+        page = 30,
+        implicitWait = None
+      )
     )
 
     val disabledConfig = SeleniumJSEnvPluginInternal.buildConfig(baseInputs, logger)
@@ -78,9 +78,11 @@ class SeleniumJSEnvPluginInternalTest {
       captureScriptMessages = false,
       biDiPreloadScripts = Seq.empty,
       windowSize = None,
-      scriptTimeout = 30.seconds,
-      pageLoadTimeout = 30.seconds,
-      implicitWait = None
+      timeoutConfig = TimeoutConfig(
+        script = 30,
+        page = 30,
+        implicitWait = None
+      )
     )
 
     // Test Auto strategy (default)
@@ -101,22 +103,33 @@ class SeleniumJSEnvPluginInternalTest {
 
     // Test WaitForLoad strategy
     val waitForLoadConfig = SeleniumJSEnvPluginInternal.buildConfig(
-      baseInputs.copy(moduleLoadingStrategy = Selenium.ModuleLoadStrategy.WaitForLoad()),
+      baseInputs.copy(moduleLoadingStrategy = Selenium.ModuleLoadStrategy.WaitForLoad),
       logger
     )
     assertEquals("Module loading strategy should be WaitForLoad",
-      Selenium.ModuleLoadStrategy.WaitForLoad(),
+      Selenium.ModuleLoadStrategy.WaitForLoad,
       waitForLoadConfig.moduleLoadingStrategy
+    )
+    assertEquals("Module load wait should default to 30 seconds",
+      30,
+      waitForLoadConfig.timeoutConfig.moduleLoadWait
     )
 
     // Test WaitForLoad strategy with custom timeout
     val customTimeoutConfig = SeleniumJSEnvPluginInternal.buildConfig(
-      baseInputs.copy(moduleLoadingStrategy = Selenium.ModuleLoadStrategy.WaitForLoad(45)),
+      baseInputs.copy(
+        moduleLoadingStrategy = Selenium.ModuleLoadStrategy.WaitForLoad,
+        timeoutConfig = baseInputs.timeoutConfig.copy(moduleLoadWait = 45)
+      ),
       logger
     )
-    assertEquals("Module loading strategy should be WaitForLoad with custom timeout",
-      Selenium.ModuleLoadStrategy.WaitForLoad(45),
+    assertEquals("Module loading strategy should be WaitForLoad",
+      Selenium.ModuleLoadStrategy.WaitForLoad,
       customTimeoutConfig.moduleLoadingStrategy
+    )
+    assertEquals("Custom module load wait should be applied",
+      45,
+      customTimeoutConfig.timeoutConfig.moduleLoadWait
     )
   }
 }

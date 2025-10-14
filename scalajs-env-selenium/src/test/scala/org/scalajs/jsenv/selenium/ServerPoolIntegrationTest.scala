@@ -29,7 +29,7 @@ class ServerPoolIntegrationTest {
         moduleKind = ModuleKind.Script,
         serverConfig = Server.Embedded(Some(0)) // Random port
       ),
-      timeoutConfig = TimeoutConfig(script = 10.seconds, page = 10.seconds)
+  timeoutConfig = TimeoutConfig(script = 10, page = 10)
     )
 
     try {
@@ -95,7 +95,7 @@ class ServerPoolIntegrationTest {
         moduleKind = ModuleKind.Script,
         serverConfig = Server.Embedded(Some(port1))
       ),
-      timeoutConfig = TimeoutConfig(script = 10.seconds, page = 10.seconds)
+  timeoutConfig = TimeoutConfig(script = 10, page = 10)
     )
 
     val config2 = SeleniumConfig(
@@ -104,7 +104,7 @@ class ServerPoolIntegrationTest {
         moduleKind = ModuleKind.Script,
         serverConfig = Server.Embedded(Some(port2))
       ),
-      timeoutConfig = TimeoutConfig(script = 10.seconds, page = 10.seconds)
+  timeoutConfig = TimeoutConfig(script = 10, page = 10)
     )
 
     try {
@@ -156,7 +156,7 @@ class ServerPoolIntegrationTest {
         moduleKind = ModuleKind.Script,
         serverConfig = Server.Disabled
       ),
-      timeoutConfig = TimeoutConfig(script = 10.seconds, page = 10.seconds)
+  timeoutConfig = TimeoutConfig(script = 10, page = 10)
     )
 
     try {

@@ -2,7 +2,6 @@ package org.scalajs.jsenv.selenium
 
 import org.junit.Test
 import org.junit.Assert._
-import scala.concurrent.duration._
 import java.nio.file.Paths
 
 class ConfigTest {
@@ -77,14 +76,15 @@ class ConfigTest {
   @Test
   def testTimeoutConfigCreation(): Unit = {
     val config = TimeoutConfig(
-      script = 30.seconds,
-      page = 60.seconds,
-      implicitWait = Some(5.seconds)
+      script = 30,
+      page = 60,
+      implicitWait = Some(5)
     )
     
-    assertEquals("Script timeout should match", 30.seconds, config.script)
-    assertEquals("Page timeout should match", 60.seconds, config.page) 
-    assertEquals("Implicit wait should match", Some(5.seconds), config.implicitWait)
+    assertEquals("Script timeout should match", 30, config.script)
+    assertEquals("Page timeout should match", 60, config.page)
+    assertEquals("Implicit wait should match", Some(5), config.implicitWait)
+    assertEquals("Module load wait should default to 30 seconds", TimeoutConfig.DefaultModuleLoadWait, config.moduleLoadWait)
   }
 
   @Test
@@ -100,8 +100,9 @@ class ConfigTest {
     )
     
     val timeoutConfig = TimeoutConfig(
-      script = 10.seconds,
-      page = 20.seconds
+      script = 10,
+      page = 20,
+      moduleLoadWait = 45
     )
     
     val biDiConfig = BiDiConfig(
@@ -129,7 +130,7 @@ class ConfigTest {
     
     assertEquals("Browser config should match", browserConfig, config.browser)
     assertEquals("Module config should match", moduleConfig, config.moduleConfig)
-    assertEquals("Timeout config should match", timeoutConfig, config.timeoutConfig)
+  assertEquals("Timeout config should match", timeoutConfig, config.timeoutConfig)
     assertTrue("Enable BiDi should be true", config.enableBiDi)
     assertTrue("Enable DevTools should be true", config.enableDevTools)
     assertEquals("BiDi config should match", biDiConfig, config.biDiConfig)

@@ -69,9 +69,11 @@ lazy val customConfig = (project in file("custom-config"))
     seleniumHeadless := true,
     seleniumModuleKind := Selenium.ModuleKind.ESModule,
     seleniumServer :=  Selenium.Server.Embedded(Some(8080)),
-    seleniumScriptTimeout := scala.concurrent.duration.Duration(10, "seconds"),
-    seleniumPageLoadTimeout := scala.concurrent.duration.Duration(20, "seconds"),
-    seleniumImplicitWait := Some(scala.concurrent.duration.Duration(5, "seconds"))
+    seleniumTimeout := Selenium.TimeoutConfig(
+      script = 10,
+      page = 20,
+      implicitWait = Some(5)
+    )
   )
   .settings(configHelperSettings)
 
@@ -108,9 +110,7 @@ lazy val configHelperSettings = Seq(
     seleniumCaptureScriptMessages.value,
     seleniumBiDiPreloadScripts.value,
     seleniumWindowSize.value,
-    seleniumScriptTimeout.value,
-    seleniumPageLoadTimeout.value,
-    seleniumImplicitWait.value
+    seleniumTimeout.value
   ),
   seleniumJSEnvConfig := {
     val log = streams.value.log

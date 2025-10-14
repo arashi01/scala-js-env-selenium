@@ -22,8 +22,8 @@ class SmokeTest {
         serverConfig = Server.Disabled
       ),
       timeoutConfig = TimeoutConfig(
-        script = 5.seconds,
-        page = 5.seconds
+        script = 5,
+        page = 5
       )
     )
     
@@ -116,8 +116,8 @@ class SmokeTest {
         serverConfig = Server.Embedded(None)
       ),
       timeoutConfig = TimeoutConfig(
-        script = 10.seconds,
-        page = 10.seconds
+        script = 10,
+        page = 10
       )
     )
     

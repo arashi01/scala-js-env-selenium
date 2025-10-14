@@ -14,6 +14,7 @@ seleniumConfigInputs := SeleniumJSEnvPluginInternal.ConfigInputs(
   seleniumHeadless.value,
   seleniumDriverProvider.value,
   seleniumModuleKind.value,
+  seleniumModuleLoadStrategy.value,
   seleniumServer.value,
   seleniumNodeModules.value,
   seleniumImportMap.value,
@@ -30,9 +31,7 @@ seleniumConfigInputs := SeleniumJSEnvPluginInternal.ConfigInputs(
   seleniumCaptureScriptMessages.value,
   seleniumBiDiPreloadScripts.value,
   seleniumWindowSize.value,
-  seleniumScriptTimeout.value,
-  seleniumPageLoadTimeout.value,
-  seleniumImplicitWait.value
+  seleniumTimeout.value
 )
 
 val seleniumJSEnvConfig = taskKey[SeleniumConfig]("Scripted helper that materializes the Selenium configuration")

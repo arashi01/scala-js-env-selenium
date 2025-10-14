@@ -7,7 +7,6 @@ import org.scalajs.jsenv.selenium.plugin.{SeleniumJSEnvPlugin, SeleniumJSEnvPlug
 import org.scalajs.sbtplugin.ScalaJSPlugin
 import org.scalajs.sbtplugin.ScalaJSPlugin.autoImport._
 import org.scalajs.linker.interface.ModuleKind
-import scala.concurrent.duration._
 
 ThisBuild / scalaVersion := "2.13.16"
 ThisBuild / version := "0.1.0-SNAPSHOT"
@@ -100,15 +99,24 @@ lazy val timeouts = (project in file("timeouts"))
   .settings(
     name := "timeouts-test",
     seleniumBrowser := Selenium.Browser.Chrome,
-    seleniumScriptTimeout := 30.seconds,
-    seleniumPageLoadTimeout := 45.seconds,
-    seleniumImplicitWait := Some(5.seconds),
+    seleniumTimeout := Selenium.TimeoutConfig(
+      script = 30,
+      page = 45,
+      implicitWait = Some(5)
+    ),
     verifyConfig := {
       val log = streams.value.log
       val config = (Test / jsEnv).value.asInstanceOf[org.scalajs.jsenv.selenium.SeleniumJSEnv].config
       // Just verify config loads successfully
       assert(config.browser.browser == Selenium.Browser.Chrome,
         s"Expected Chrome browser, got ${config.browser.browser}")
+      val timeoutConfig = config.timeoutConfig
+      assert(timeoutConfig.script == 30,
+        s"Expected script timeout of 30 seconds, got ${timeoutConfig.script}")
+      assert(timeoutConfig.page == 45,
+        s"Expected page load timeout of 45 seconds, got ${timeoutConfig.page}")
+      assert(timeoutConfig.implicitWait.contains(5),
+        s"Expected implicit wait of 5 seconds, got ${timeoutConfig.implicitWait}")
       log.info("✓ Timeout configuration verified (30s script, 45s page load, 5s implicit)")
     }
   )

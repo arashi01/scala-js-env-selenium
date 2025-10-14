@@ -5,15 +5,17 @@ import java.nio.file.{Files, Path}
 
 private[selenium] object JSSetup {
   def setupFile(enableCom: Boolean, args: List[String] = Nil,
-                moduleLoadingStrategy: ModuleLoadStrategy = ModuleLoadStrategy.Auto): Path = {
+                moduleLoadingStrategy: ModuleLoadStrategy = ModuleLoadStrategy.Auto,
+                timeoutConfig: TimeoutConfig): Path = {
     val path = Files.createTempFile("scalajs-setup-", ".js")
-    val contents = setupCode(enableCom, args, moduleLoadingStrategy).getBytes(StandardCharsets.UTF_8)
+    val contents = setupCode(enableCom, args, moduleLoadingStrategy, timeoutConfig).getBytes(StandardCharsets.UTF_8)
     Files.write(path, contents)
     path
   }
 
   private def setupCode(enableCom: Boolean, args: List[String],
-                        moduleLoadingStrategy: ModuleLoadStrategy): String = {
+                        moduleLoadingStrategy: ModuleLoadStrategy,
+                        timeoutConfig: TimeoutConfig): String = {
     // Escape args for JS
     val argsArray = if (args.isEmpty) "[]" else {
       args.map(arg => "'" + Util.escapeJs(arg) + "'").mkString("[", ", ", "]")
@@ -22,8 +24,8 @@ private[selenium] object JSSetup {
     val strategyConfig = moduleLoadingStrategy match {
       case ModuleLoadStrategy.Auto =>
         "{ type: 'auto' }"
-      case ModuleLoadStrategy.WaitForLoad(timeoutSeconds) =>
-        s"{ type: 'waitForLoad', timeout: $timeoutSeconds }"
+      case ModuleLoadStrategy.WaitForLoad =>
+        s"{ type: 'waitForLoad', timeout: ${timeoutConfig.moduleLoadWait} }"
       case ModuleLoadStrategy.Manual =>
         "{ type: 'manual' }"
     }

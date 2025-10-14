@@ -24,6 +24,6 @@ seleniumBrowser := {
 
 scalaJSLinkerConfig := scalaJSLinkerConfig.value.withModuleKind(ModuleKind.ESModule)
 
-Test / seleniumModuleLoadStrategy := Selenium.ModuleLoadStrategy.WaitForLoad()
+Test / seleniumModuleLoadStrategy := Selenium.ModuleLoadStrategy.WaitForLoad
 
 Test / seleniumServer := Selenium.Server.Embedded(Some(8080))

@@ -160,7 +160,7 @@ private object SeleniumRun {
       pollingEcRef.set(Some(pollingEc))
 
       // Create setup JS - will be handled specially in htmlPage to ensure it loads before ES modules
-      val setupJsPath = JSSetup.setupFile(enableCom, Nil, effectiveConfig.moduleLoadingStrategy)
+      val setupJsPath = JSSetup.setupFile(enableCom, Nil, effectiveConfig.moduleLoadingStrategy, effectiveConfig.timeoutConfig)
 
       val importMapTag: Option[String] = devServerHandleOpt.map { handle =>
         val resolver = effectiveConfig.moduleConfig.moduleResolver
@@ -183,10 +183,10 @@ private object SeleniumRun {
       // Apply configured timeouts if possible
       Try {
         val tm = driver.manage().timeouts()
-        tm.pageLoadTimeout(java.time.Duration.ofMillis(effectiveConfig.timeoutConfig.page.toMillis))
-        tm.scriptTimeout(java.time.Duration.ofMillis(effectiveConfig.timeoutConfig.script.toMillis))
-        effectiveConfig.timeoutConfig.implicitWait.foreach { d =>
-          tm.implicitlyWait(java.time.Duration.ofMillis(d.toMillis))
+        tm.pageLoadTimeout(java.time.Duration.ofSeconds(effectiveConfig.timeoutConfig.page.toLong))
+        tm.scriptTimeout(java.time.Duration.ofSeconds(effectiveConfig.timeoutConfig.script.toLong))
+        effectiveConfig.timeoutConfig.implicitWait.foreach { seconds =>
+          tm.implicitlyWait(java.time.Duration.ofSeconds(seconds.toLong))
         }
       } // Ignore timeout configuration failures
       val streams = OutputStreams.prepare(runConfig)

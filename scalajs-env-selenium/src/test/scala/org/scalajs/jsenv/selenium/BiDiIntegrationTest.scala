@@ -135,7 +135,9 @@ class BiDiIntegrationTest {
             })
         )
 
-        Try(Await.result(run.future, config.timeoutConfig.script)) match {
+  val scriptTimeout = config.timeoutConfig.script.seconds
+
+  Try(Await.result(run.future, scriptTimeout)) match {
           case Success(_) =>
             val output = captured.getOutput()
             println(s"[console-output-$browser] $output")
@@ -325,7 +327,7 @@ class BiDiIntegrationTest {
             })
         )
 
-        Await.result(run.future, config.timeoutConfig.script)
+  Await.result(run.future, config.timeoutConfig.script.seconds)
 
         val output = captured.getOutput()
         assertTrue(
@@ -392,7 +394,7 @@ class BiDiIntegrationTest {
             })
         )
 
-        Await.result(run.future, config.timeoutConfig.script)
+  Await.result(run.future, config.timeoutConfig.script.seconds)
 
         val output = captured.getOutput()
         assertTrue(
@@ -453,7 +455,7 @@ class BiDiIntegrationTest {
             })
         )
 
-        Await.result(run.future, config.timeoutConfig.script)
+  Await.result(run.future, config.timeoutConfig.script.seconds)
 
         val output = captured.getOutput()
         assertTrue(
@@ -524,7 +526,7 @@ class BiDiIntegrationTest {
             })
         )
 
-        Await.result(run.future, config.timeoutConfig.script)
+  Await.result(run.future, config.timeoutConfig.script.seconds)
 
         val output = captured.getOutput()
         assertTrue(
@@ -577,8 +579,6 @@ class BiDiIntegrationTest {
   captureScriptMessages: Boolean = false,
       biDiPreloadScripts: Seq[String] = Seq.empty
   ): SeleniumConfig = {
-    import scala.concurrent.duration.*
-
     val biDiConfig = BiDiConfig(
       forwardConsoleLogs = forwardBrowserLogs,
       failOnJavaScriptErrors = failOnBrowserErrors,
@@ -601,9 +601,8 @@ class BiDiIntegrationTest {
         serverConfig = Server.Disabled
       ),
       timeoutConfig = TimeoutConfig(
-        script = 30.seconds,
-        page = 30.seconds,
-        implicitWait = None
+        script = 30,
+        page = 30
       ),
       enableBiDi = true,
       enableDevTools = true,

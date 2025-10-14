@@ -96,8 +96,8 @@ class CrossPlatformTest {
           serverConfig = Server.Embedded(None)
         ),
         timeoutConfig = TimeoutConfig(
-          script = 15.seconds,
-          page = 15.seconds
+          script = 15,
+          page = 15
         )
       )
 
@@ -183,8 +183,8 @@ class CrossPlatformTest {
           serverConfig = Server.Embedded(None)
         ),
         timeoutConfig = TimeoutConfig(
-          script = 15.seconds,
-          page = 15.seconds
+          script = 15,
+          page = 15
         )
       )
 

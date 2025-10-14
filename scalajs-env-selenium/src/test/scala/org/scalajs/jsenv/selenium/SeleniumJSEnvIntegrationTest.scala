@@ -24,8 +24,8 @@ class SeleniumJSEnvIntegrationTest {
         serverConfig = Server.Disabled
       ),
       timeoutConfig = TimeoutConfig(
-        script = 10.seconds,
-        page = 10.seconds
+        script = 10,
+        page = 10
       )
     )
 
@@ -95,8 +95,8 @@ class SeleniumJSEnvIntegrationTest {
           serverConfig = Server.Embedded(None)
         ),
         timeoutConfig = TimeoutConfig(
-          script = 15.seconds,
-          page = 15.seconds
+          script = 15,
+          page = 15
         )
       )
 
@@ -144,8 +144,8 @@ class SeleniumJSEnvIntegrationTest {
             serverConfig = Server.Disabled
           ),
           timeoutConfig = TimeoutConfig(
-            script = 10.seconds,
-            page = 10.seconds
+            script = 10,
+            page = 10
           )
         )
 
@@ -189,8 +189,8 @@ class SeleniumJSEnvIntegrationTest {
         serverConfig = Server.Disabled
       ),
       timeoutConfig = TimeoutConfig(
-        script = 10.seconds,
-        page = 10.seconds
+        script = 10,
+        page = 10
       )
     )
 
@@ -257,8 +257,8 @@ class SeleniumJSEnvIntegrationTest {
           serverConfig = Server.Embedded(None)
         ),
         timeoutConfig = TimeoutConfig(
-          script = 15.seconds,
-          page = 15.seconds
+          script = 15,
+          page = 15
         )
       )
 
@@ -287,8 +287,8 @@ class SeleniumJSEnvIntegrationTest {
   def testConfigurationValidation(): Unit = {
     // Test that invalid configurations are handled gracefully
     val timeoutConfig = TimeoutConfig(
-      script = 1.second,  // Very short timeout
-      page = 1.second
+      script = 1,  // Very short timeout
+      page = 1
     )
 
     val config = SeleniumConfig(
@@ -304,8 +304,8 @@ class SeleniumJSEnvIntegrationTest {
     )
 
     // Verify config is created correctly
-    assertEquals("Script timeout should be 1 second", 1.second, config.timeoutConfig.script)
-    assertEquals("Page timeout should be 1 second", 1.second, config.timeoutConfig.page)
+  assertEquals("Script timeout should be 1 second", 1, config.timeoutConfig.script)
+  assertEquals("Page timeout should be 1 second", 1, config.timeoutConfig.page)
     assertEquals("Log level should be Info by default", LogLevel.Info, config.logLevel)
   }
 }

@@ -31,15 +31,18 @@ object SeleniumJSEnvSuite {
 
     // Configure default timeouts for test environment
     import scala.concurrent.duration._
-    val scriptTimeout = sys.env.get("SELENIUM_SCRIPT_TIMEOUT")
+    val scriptTimeoutDuration = sys.env.get("SELENIUM_SCRIPT_TIMEOUT")
       .flatMap(s => scala.util.Try(s.toInt).toOption)
       .map(_.seconds)
       .getOrElse(30.seconds)
 
-    val pageTimeout = sys.env.get("SELENIUM_PAGE_TIMEOUT")
+    val pageTimeoutDuration = sys.env.get("SELENIUM_PAGE_TIMEOUT")
       .flatMap(s => scala.util.Try(s.toInt).toOption)
       .map(_.seconds)
       .getOrElse(30.seconds)
+
+    val scriptTimeout = math.max(1, math.ceil(scriptTimeoutDuration.toMillis / 1000.0).toInt)
+    val pageTimeout = math.max(1, math.ceil(pageTimeoutDuration.toMillis / 1000.0).toInt)
 
     // Build configuration
     val config = SeleniumConfig(
