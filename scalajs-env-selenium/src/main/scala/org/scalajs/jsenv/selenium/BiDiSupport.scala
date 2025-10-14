@@ -669,12 +669,23 @@ private[selenium] object BiDiSupport {
     Option(entry.getStackTrace).fold(base)(stack => base + "\n" + stack.toString)
   }
 
-  private[selenium] def logByLevel(level: BiDiLogLevel, message: String, logger: Logger): Unit = level match {
-    case BiDiLogLevel.DEBUG => logger.debug(message)
-    case BiDiLogLevel.INFO => logger.info(message)
-    case BiDiLogLevel.WARNING => logger.warn(message)
-    case BiDiLogLevel.ERROR => logger.error(message)
-    case other => logger.debug("[BiDi:" + other.name() + "] " + message)
+  private[selenium] def logByLevel(level: BiDiLogLevel, message: String, logger: Logger): Unit = {
+    def logDispatchByLevel: Map[BiDiLogLevel, (Logger, String) => Unit] = Map(
+      BiDiLogLevel.DEBUG -> ((logger: Logger, msg: String) => logger.debug(msg)),
+      BiDiLogLevel.INFO -> ((logger: Logger, msg: String) => logger.info(msg)),
+      BiDiLogLevel.WARNING -> ((logger: Logger, msg: String) => logger.warn(msg)),
+      BiDiLogLevel.ERROR -> ((logger: Logger, msg: String) => logger.error(msg))
+    )
+    Option(level).fold[Unit] {
+      logger.debug("[BiDi:null] " + message)
+    } { actualLevel =>
+      val logAction = logDispatchByLevel
+        .get(actualLevel)
+        .map(handler => (msg: String) => handler(logger, msg))
+        .getOrElse { (msg: String) => logger.debug(s"[BiDi:${actualLevel.name()}] $msg") }
+
+      logAction(message)
+    }
   }
 
   private def javaConsumer[A](f: A => Unit): Consumer[A] =

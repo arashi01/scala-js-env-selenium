@@ -3,7 +3,7 @@ inThisBuild(
     version := "2.0.0-SNAPSHOT",
     organization := "org.scala-js",
     scalaVersion := crossScalaVersions.value.head,
-    crossScalaVersions := Seq("2.12.20", "2.13.17"),
+    crossScalaVersions := Seq("2.12.20", "2.13.17", "3.3.5"),
     homepage := Some(url("http://scala-js.org/")),
     licenses += ("BSD New", url("https://github.com/scala-js/scala-js-env-selenium/blob/main/LICENSE")),
     scmInfo := Some(ScmInfo(
@@ -18,7 +18,7 @@ inThisBuild(
 
 val dependencies = new {
   val `scala-collection-compat` = "org.scala-lang.modules" %% "scala-collection-compat" % "2.14.0"
-  val `scalajs-js-envs` = "org.scala-js" %% "scalajs-js-envs" % "1.4.0"
+  val `scalajs-js-envs` = "org.scala-js" %% "scalajs-js-envs" % "1.5.0"
   val `scalajs-js-envs-test-kit` = `scalajs-js-envs`.withName("scalajs-js-envs-test-kit")
   val `scala-js-plugin` = "org.scala-js" % "sbt-scalajs" % "1.20.1"
   val `selenium-java` = "org.seleniumhq.selenium" % "selenium-java" % "4.36.0"
@@ -51,7 +51,6 @@ val `sbt-selenium-env`: Project =
     .settings(testSettings)
     .settings(scriptedTestSettings)
     .settings(addSbtPlugin(dependencies.`scala-js-plugin`))
-    .settings(crossScalaVersions ~= (_.filter(_.startsWith("2.12."))))
     .settings(
       libraryDependencies ++= List(
         dependencies.`jsoniter-scala-core`,
@@ -86,17 +85,21 @@ def mimaSettings = Seq(
 )
 
 def compileSettings = List(
-  scalacOptions ++= Seq(
-    "-deprecation",
-    "-feature",
-    "-Xfatal-warnings",
-    "-Xsource:3",
-    "-Wconf:msg=access modifiers for `copy` method:s", // Disable warning for Scala 3 generated `copy` method visibility
-  ),
-  scalacOptions += {
-    if (scalaVersion.value.startsWith("2.12"))
-      "-Ywarn-unused-import" else "-Wunused:imports"
-  },
+  scalacOptions ++= {
+    val sv = scalaVersion.value
+    val wUnused = if (scalaVersion.value.startsWith("2.12.")) "-Ywarn-unused-import" else "-Wunused:imports"
+    val source3 = if (!scalaVersion.value.startsWith("3.")) List(
+      "-Xsource:3",
+      "-Wconf:msg=access modifiers for `copy` method:s", // Disable warning for Scala 3 generated `copy` method visibility
+    ) else Nil
+
+    Seq(
+      "-deprecation",
+      "-feature",
+      "-Xfatal-warnings",
+      wUnused,
+    ) ++ source3
+  }
 )
 
 def testSettings = List(

@@ -12,70 +12,56 @@ import scala.concurrent.duration.*
 import scala.concurrent.{Await, TimeoutException}
 import scala.util.{Failure, Success, Try}
 
-/** Comprehensive integration tests for BiDi functionality with real Selenium
-  * environments
-  */
+/** Comprehensive integration tests for BiDi functionality with real Selenium environments */
 class BiDiIntegrationTest {
 
   @Test
-  def testBiDiConsoleForwardingChrome(): Unit = {
+  def testBiDiConsoleForwardingChrome(): Unit =
     testConsoleForwardingForBrowser(Browser.Chrome)
-  }
 
   @Test
-  def testBiDiConsoleForwardingFirefox(): Unit = {
+  def testBiDiConsoleForwardingFirefox(): Unit =
     testConsoleForwardingForBrowser(Browser.Firefox)
-  }
 
   @Test
-  def testBiDiErrorDetectionChrome(): Unit = {
+  def testBiDiErrorDetectionChrome(): Unit =
     testErrorDetectionForBrowser(Browser.Chrome)
-  }
 
   @Test
-  def testBiDiErrorDetectionFirefox(): Unit = {
+  def testBiDiErrorDetectionFirefox(): Unit =
     testErrorDetectionForBrowser(Browser.Firefox)
-  }
 
   @Test
-  def testBiDiNetworkEventsChrome(): Unit = {
+  def testBiDiNetworkEventsChrome(): Unit =
     testNetworkEventsForBrowser(Browser.Chrome)
-  }
 
   @Test
-  def testBiDiNetworkEventsFirefox(): Unit = {
+  def testBiDiNetworkEventsFirefox(): Unit =
     testNetworkEventsForBrowser(Browser.Firefox)
-  }
 
   @Test
-  def testBiDiNavigationEventsChrome(): Unit = {
+  def testBiDiNavigationEventsChrome(): Unit =
     testNavigationEventsForBrowser(Browser.Chrome)
-  }
 
   @Test
-  def testBiDiNavigationEventsFirefox(): Unit = {
+  def testBiDiNavigationEventsFirefox(): Unit =
     testNavigationEventsForBrowser(Browser.Firefox)
-  }
 
   @Test
-  def testBiDiScriptEventsChrome(): Unit = {
+  def testBiDiScriptEventsChrome(): Unit =
     testScriptEventsForBrowser(Browser.Chrome)
-  }
 
   @Test
-  def testBiDiScriptEventsFirefox(): Unit = {
+  def testBiDiScriptEventsFirefox(): Unit =
     testScriptEventsForBrowser(Browser.Firefox)
-  }
 
   @Test
-  def testBiDiPreloadScriptsChrome(): Unit = {
+  def testBiDiPreloadScriptsChrome(): Unit =
     testPreloadScriptsForBrowser(Browser.Chrome)
-  }
 
   @Test
-  def testBiDiPreloadScriptsFirefox(): Unit = {
+  def testBiDiPreloadScriptsFirefox(): Unit =
     testPreloadScriptsForBrowser(Browser.Firefox)
-  }
 
   private def testConsoleForwardingForBrowser(browser: Browser): Unit = {
     if (!isBrowserAvailable(browser)) {
@@ -92,24 +78,24 @@ class BiDiIntegrationTest {
     |console.log('Test info message');
     |console.warn('Test warning message');
     |console.error('Test error message');
-  |console.log('Completion hook type:', typeof window.__ScalaJSTestCompleted);
+    |console.log('Completion hook type:', typeof window.__ScalaJSTestCompleted);
     |const COMPLETE_TOKEN = '::scalajs::complete::';
     |const sendCompletion = () => {
-  |  const completeBefore = window.__jsenv && window.__jsenv.complete;
-  |  console.log('BiDi completion attempt (complete flag before):', completeBefore);
-  |  try {
-  |    if (typeof window.__scalajs_send_message__ === 'function') {
-  |      window.__scalajs_send_message__(COMPLETE_TOKEN);
-  |      console.log('Sent completion token via __scalajs_send_message__');
-  |    } else if (typeof window.__ScalaJSTestCompleted === 'function') {
-  |      window.__ScalaJSTestCompleted();
-  |      console.log('Fallback completion invocation succeeded', window.__jsenv && window.__jsenv.complete);
-  |    } else {
-  |      console.warn('No completion mechanism available');
-  |    }
-  |  } catch (err) {
-  |    console.error('Completion signal failed', err && err.message);
-  |  }
+    |  const completeBefore = window.__jsenv && window.__jsenv.complete;
+    |  console.log('BiDi completion attempt (complete flag before):', completeBefore);
+    |  try {
+    |    if (typeof window.__scalajs_send_message__ === 'function') {
+    |      window.__scalajs_send_message__(COMPLETE_TOKEN);
+    |      console.log('Sent completion token via __scalajs_send_message__');
+    |    } else if (typeof window.__ScalaJSTestCompleted === 'function') {
+    |      window.__ScalaJSTestCompleted();
+    |      console.log('Fallback completion invocation succeeded', window.__jsenv && window.__jsenv.complete);
+    |    } else {
+    |      console.warn('No completion mechanism available');
+    |    }
+    |  } catch (err) {
+    |    console.error('Completion signal failed', err && err.message);
+    |  }
     |};
     |Promise.resolve().then(sendCompletion);
         |""".stripMargin
@@ -121,7 +107,7 @@ class BiDiIntegrationTest {
         forwardBrowserLogs = true,
         captureScriptMessages = true
       ).copy(logger = logger)
-  val env = new SeleniumJSEnv(config)
+      val env = new SeleniumJSEnv(config)
       val captured = new CapturedOutput()
 
       try {
@@ -130,14 +116,12 @@ class BiDiIntegrationTest {
           RunConfig()
             .withInheritOut(false)
             .withInheritErr(false)
-            .withOnOutputStream((out, err) => {
-              captured.startCapturing(out, err)
-            })
+            .withOnOutputStream((out, err) => captured.startCapturing(out, err))
         )
 
-  val scriptTimeout = config.timeoutConfig.script.seconds
+        val scriptTimeout = config.timeoutConfig.script.seconds
 
-  Try(Await.result(run.future, scriptTimeout)) match {
+        Try(Await.result(run.future, scriptTimeout)) match {
           case Success(_) =>
             val output = captured.getOutput()
             println(s"[console-output-$browser] $output")
@@ -185,9 +169,8 @@ class BiDiIntegrationTest {
         captured.close()
         env.close()
       }
-    } finally {
+    } finally
       deleteRecursively(tempDir)
-    }
   }
 
   private def testErrorDetectionForBrowser(browser: Browser): Unit = {
@@ -228,9 +211,7 @@ class BiDiIntegrationTest {
           RunConfig()
             .withInheritOut(false)
             .withInheritErr(false)
-            .withOnOutputStream((out, err) => {
-              captured.startCapturing(out, err)
-            })
+            .withOnOutputStream((out, err) => captured.startCapturing(out, err))
         )
 
         // For Firefox, BiDi error detection actually causes the run to fail (which is correct)
@@ -276,9 +257,8 @@ class BiDiIntegrationTest {
         captured.close()
         env.close()
       }
-    } finally {
+    } finally
       deleteRecursively(tempDir)
-    }
   }
 
   private def testNetworkEventsForBrowser(browser: Browser): Unit = {
@@ -322,12 +302,10 @@ class BiDiIntegrationTest {
           RunConfig()
             .withInheritOut(false)
             .withInheritErr(false)
-            .withOnOutputStream((out, err) => {
-              captured.startCapturing(out, err)
-            })
+            .withOnOutputStream((out, err) => captured.startCapturing(out, err))
         )
 
-  Await.result(run.future, config.timeoutConfig.script.seconds)
+        Await.result(run.future, config.timeoutConfig.script.seconds)
 
         val output = captured.getOutput()
         assertTrue(
@@ -344,9 +322,8 @@ class BiDiIntegrationTest {
         captured.close()
         env.close()
       }
-    } finally {
+    } finally
       deleteRecursively(tempDir)
-    }
   }
 
   private def testNavigationEventsForBrowser(browser: Browser): Unit = {
@@ -389,12 +366,10 @@ class BiDiIntegrationTest {
           RunConfig()
             .withInheritOut(false)
             .withInheritErr(false)
-            .withOnOutputStream((out, err) => {
-              captured.startCapturing(out, err)
-            })
+            .withOnOutputStream((out, err) => captured.startCapturing(out, err))
         )
 
-  Await.result(run.future, config.timeoutConfig.script.seconds)
+        Await.result(run.future, config.timeoutConfig.script.seconds)
 
         val output = captured.getOutput()
         assertTrue(
@@ -407,9 +382,8 @@ class BiDiIntegrationTest {
         captured.close()
         env.close()
       }
-    } finally {
+    } finally
       deleteRecursively(tempDir)
-    }
   }
 
   private def testScriptEventsForBrowser(browser: Browser): Unit = {
@@ -450,12 +424,10 @@ class BiDiIntegrationTest {
           RunConfig()
             .withInheritOut(false)
             .withInheritErr(false)
-            .withOnOutputStream((out, err) => {
-              captured.startCapturing(out, err)
-            })
+            .withOnOutputStream((out, err) => captured.startCapturing(out, err))
         )
 
-  Await.result(run.future, config.timeoutConfig.script.seconds)
+        Await.result(run.future, config.timeoutConfig.script.seconds)
 
         val output = captured.getOutput()
         assertTrue(
@@ -468,9 +440,8 @@ class BiDiIntegrationTest {
         captured.close()
         env.close()
       }
-    } finally {
+    } finally
       deleteRecursively(tempDir)
-    }
   }
 
   private def testPreloadScriptsForBrowser(browser: Browser): Unit = {
@@ -487,8 +458,8 @@ class BiDiIntegrationTest {
         """
         |console.log('Main script executed');
         |console.log('Testing preload scripts');
-  |console.log('Page observed preload value:', typeof window.pageObservedPreload === 'undefined' ? 'missing' : window.pageObservedPreload);
-  |console.log('Global var from preload:', typeof window.preloadTestVar === 'undefined' ? 'missing' : window.preloadTestVar);
+        |console.log('Page observed preload value:', typeof window.pageObservedPreload === 'undefined' ? 'missing' : window.pageObservedPreload);
+        |console.log('Global var from preload:', typeof window.preloadTestVar === 'undefined' ? 'missing' : window.preloadTestVar);
         |setTimeout(() => {
         |  console.log('Preload test completed');
         |  if (typeof window.__ScalaJSTestCompleted === 'function') {
@@ -521,12 +492,10 @@ class BiDiIntegrationTest {
           RunConfig()
             .withInheritOut(false)
             .withInheritErr(false)
-            .withOnOutputStream((out, err) => {
-              captured.startCapturing(out, err)
-            })
+            .withOnOutputStream((out, err) => captured.startCapturing(out, err))
         )
 
-  Await.result(run.future, config.timeoutConfig.script.seconds)
+        Await.result(run.future, config.timeoutConfig.script.seconds)
 
         val output = captured.getOutput()
         assertTrue(
@@ -543,12 +512,11 @@ class BiDiIntegrationTest {
         captured.close()
         env.close()
       }
-    } finally {
+    } finally
       deleteRecursively(tempDir)
-    }
   }
 
-  private def isBrowserAvailable(browser: Browser): Boolean = {
+  private def isBrowserAvailable(browser: Browser): Boolean =
     try {
       val config = BrowserConfig(browser = browser, headless = true)
       val driver = browser.createDriver(config)
@@ -557,7 +525,6 @@ class BiDiIntegrationTest {
     } catch {
       case _: Exception => false
     }
-  }
 
   private def createTestJS(
       tempDir: Path,
@@ -572,11 +539,11 @@ class BiDiIntegrationTest {
   private def createBiDiConfig(
       browser: Browser,
       forwardBrowserLogs: Boolean = false,
-  failOnBrowserErrors: Boolean = false,
-  logNetworkEvents: Boolean = false,
-  logNavigationEvents: Boolean = false,
-  logScriptEvents: Boolean = false,
-  captureScriptMessages: Boolean = false,
+      failOnBrowserErrors: Boolean = false,
+      logNetworkEvents: Boolean = false,
+      logNavigationEvents: Boolean = false,
+      logScriptEvents: Boolean = false,
+      captureScriptMessages: Boolean = false,
       biDiPreloadScripts: Seq[String] = Seq.empty
   ): SeleniumConfig = {
     val biDiConfig = BiDiConfig(
@@ -610,16 +577,15 @@ class BiDiIntegrationTest {
     )
   }
 
-  private def deleteRecursively(path: Path): Unit = {
+  private def deleteRecursively(path: Path): Unit =
     if (Files.exists(path)) {
       Files
         .walk(path)
         .sorted(java.util.Comparator.reverseOrder())
         .forEach(Files.delete)
     }
-  }
 
-  private final class CapturingLogger extends Logger {
+  final private class CapturingLogger extends Logger {
     private val entries = ListBuffer.empty[(String, String)]
 
     private def record(level: String, message: String): Unit = this.synchronized {
@@ -646,9 +612,10 @@ class BiDiIntegrationTest {
 
     def traceMessages: List[String] = messagesFor("trace")
 
-  def allMessages: List[String] = this.synchronized(entries.map(_._2).toList)
+    def allMessages: List[String] = this.synchronized(entries.map(_._2).toList)
 
-  def dump(): String = this.synchronized(entries.map { case (level, message) => s"$level: $message" }.mkString(System.lineSeparator()))
+    def dump(): String =
+      this.synchronized(entries.map { case (level, message) => s"$level: $message" }.mkString(System.lineSeparator()))
 
     def contains(level: String, substring: String): Boolean = messagesFor(level).exists(_.contains(substring))
 
@@ -674,11 +641,10 @@ class BiDiIntegrationTest {
         val thread = new Thread(() => {
           val buffer = new Array[Byte](1024)
           var bytesRead = 0
-          try {
-            while ({ bytesRead = in.read(buffer); bytesRead != -1 }) {
+          try
+            while ({ bytesRead = in.read(buffer); bytesRead != -1 })
               outBuffer.write(buffer, 0, bytesRead)
-            }
-          } catch {
+          catch {
             case _: Exception => // Ignore
           }
         })
@@ -690,11 +656,10 @@ class BiDiIntegrationTest {
         val thread = new Thread(() => {
           val buffer = new Array[Byte](1024)
           var bytesRead = 0
-          try {
-            while ({ bytesRead = in.read(buffer); bytesRead != -1 }) {
+          try
+            while ({ bytesRead = in.read(buffer); bytesRead != -1 })
               errBuffer.write(buffer, 0, bytesRead)
-            }
-          } catch {
+          catch {
             case _: Exception => // Ignore
           }
         })

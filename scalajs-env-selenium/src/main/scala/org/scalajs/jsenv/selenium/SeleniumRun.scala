@@ -31,9 +31,9 @@ private object SeleniumRun {
     private val shutdownHook = new Thread(() => cleanupAll(), "selenium-jsenv-emergency-shutdown")
     Try(Runtime.getRuntime.addShutdownHook(shutdownHook)) // Register emergency shutdown hook once
 
-    def register(r: BaseRun): Unit = runs.put(r, java.lang.Boolean.TRUE)
+    private[SeleniumRun] def register(r: BaseRun): Unit = runs.put(r, java.lang.Boolean.TRUE)
 
-    def unregister(r: BaseRun): Unit = runs.remove(r)
+    private[SeleniumRun] def unregister(r: BaseRun): Unit = runs.remove(r)
 
     def cleanupAll(): Unit = {
       runs.keySet().asScala.foreach(run => Try(run.close()))

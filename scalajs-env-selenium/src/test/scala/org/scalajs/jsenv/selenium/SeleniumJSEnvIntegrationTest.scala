@@ -304,8 +304,8 @@ class SeleniumJSEnvIntegrationTest {
     )
 
     // Verify config is created correctly
-  assertEquals("Script timeout should be 1 second", 1, config.timeoutConfig.script)
-  assertEquals("Page timeout should be 1 second", 1, config.timeoutConfig.page)
+    assertEquals("Script timeout should be 1 second", 1, config.timeoutConfig.script)
+    assertEquals("Page timeout should be 1 second", 1, config.timeoutConfig.page)
     assertEquals("Log level should be Info by default", LogLevel.Info, config.logLevel)
   }
 }

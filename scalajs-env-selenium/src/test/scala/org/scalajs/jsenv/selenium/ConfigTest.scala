@@ -130,7 +130,7 @@ class ConfigTest {
     
     assertEquals("Browser config should match", browserConfig, config.browser)
     assertEquals("Module config should match", moduleConfig, config.moduleConfig)
-  assertEquals("Timeout config should match", timeoutConfig, config.timeoutConfig)
+    assertEquals("Timeout config should match", timeoutConfig, config.timeoutConfig)
     assertTrue("Enable BiDi should be true", config.enableBiDi)
     assertTrue("Enable DevTools should be true", config.enableDevTools)
     assertEquals("BiDi config should match", biDiConfig, config.biDiConfig)

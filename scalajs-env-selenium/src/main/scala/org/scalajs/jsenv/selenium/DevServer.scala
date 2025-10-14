@@ -72,7 +72,9 @@ private[selenium] final class DevServer private(outputPath: Path,
         server.createContext("/", new SecureFileHandler())
         server.setExecutor(executor)
 
-        val shutdownHook: Thread = new Thread(() => Try(close()), "selenium-devserver-shutdown")
+        val shutdownHook: Thread = new Thread(new Runnable {
+          override def run(): Unit = Try(close())
+        }, "selenium-devserver-shutdown")
 
         try {
           server.start()
