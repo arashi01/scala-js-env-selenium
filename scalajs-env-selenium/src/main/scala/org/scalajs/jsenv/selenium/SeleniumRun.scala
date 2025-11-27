@@ -1,6 +1,6 @@
 package org.scalajs.jsenv.selenium
 
-import java.nio.file.Path
+import java.nio.file.{Files, Path}
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -223,7 +223,15 @@ private object SeleniumRun {
         case Server.Disabled =>
           // No server - use file:// URLs (limited ESM support)
           effectiveConfig.logger.warn("HTTP server disabled — using file:// URLs with limited ES module support. Consider enabling HTTP server for full functionality.")
-          val mat = new TempDirFileMaterializer()
+          val (materializerRoot, deleteRoot) = effectiveConfig.runtime.module.materializedFileDirectory match {
+            case Some(dir) =>
+              Files.createDirectories(dir)
+              (dir, false)
+            case None =>
+              val fallback = Files.createTempDirectory("selenium-materializer-")
+              (fallback, true)
+          }
+          val mat = new TempDirFileMaterializer(materializerRoot, deleteRoot)
           (None, mat)
       }
 

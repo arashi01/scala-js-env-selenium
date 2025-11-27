@@ -1,5 +1,7 @@
 package org.scalajs.jsenv.selenium.plugin
 
+import java.nio.file.Files
+
 import org.scalajs.sbtplugin.ScalaJSPlugin
 import org.scalajs.sbtplugin.ScalaJSPlugin.autoImport.*
 
@@ -45,14 +47,20 @@ object SeleniumJSEnvPlugin extends AutoPlugin {
   }
 
   def seleniumEnv(config: Configuration): Def.Initialize[Task[SeleniumJSEnv]] = Def.task {
-    val log = (config / streams).value.log
+    val scopedStreams = (config / streams).value
+    val log = scopedStreams.log
     val projectBase = (ThisProject / baseDirectory).value
     val rootBase = (LocalRootProject / baseDirectory).value
     val nodeModules = collectNodeModules(projectBase, rootBase)
     val importMap = NodeModuleDiscovery.generateImportMap(nodeModules, log)
     val autoInputs = SeleniumJSEnvPluginInternal.AutoInputs(nodeModules, importMap)
     val resolved = SeleniumJSEnvPluginInternal.materializeConfig((config / seleniumConfig).value, autoInputs, log)
-    new SeleniumJSEnv(resolved)
+    val materializerRoot = scopedStreams.cacheDirectory.toPath.resolve("selenium-materializer")
+    Files.createDirectories(materializerRoot)
+    val resolvedWithMaterializerDir =
+      if (resolved.runtime.module.materializedFileDirectory.isDefined) resolved
+      else resolved.configureRuntime(_.configureModule(_.withMaterializedFileDirectory(materializerRoot)))
+    new SeleniumJSEnv(resolvedWithMaterializerDir)
   }.tag(SeleniumJSEnvPluginInternal.SeleniumEnvTag)
 
   override def projectSettings: Seq[Setting[?]] =

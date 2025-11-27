@@ -74,6 +74,15 @@ class ConfigTest {
     assertEquals("Default node modules paths should be empty", Nil, config.nodeModulesPaths)
     assertEquals("Default module resolver should be empty", ModuleResolver.empty, config.moduleResolver)
     assertEquals("Default server config should be Embedded with default port", Server.Embedded(None), config.serverConfig)
+    assertEquals("Materialized file directory should default to None", None, config.materializedFileDirectory)
+  }
+
+  @Test
+  def testModuleConfigMaterializedDirectoryOverride(): Unit = {
+    val customDir = Paths.get("/tmp/selenium-materializer")
+    val config = ModuleConfig(ModuleKind.ESModule).withMaterializedFileDirectory(customDir)
+
+    assertEquals(Some(customDir), config.materializedFileDirectory)
   }
 
   @Test

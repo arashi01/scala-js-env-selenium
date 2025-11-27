@@ -27,6 +27,7 @@ private[selenium] sealed abstract class FileMaterializer {
   final def close(): Unit = {
     val filesToDelete = tmpFilesRef.getAndSet(Nil)
     filesToDelete.foreach(f => Try(Files.delete(f)))
+    afterClose()
   }
 
   private def newTmp(path: String): Path = {
@@ -38,11 +39,14 @@ private[selenium] sealed abstract class FileMaterializer {
 
   protected def createTmp(suffix: String): Path
   protected def toURL(file: Path): URL
+  protected def afterClose(): Unit
 }
 
 
-/** materialises virtual files in a temp directory (uses file:// schema). */
-private class TempDirFileMaterializer extends FileMaterializer {
+/** materialises virtual files under a provided directory (uses file:// schema). */
+private class TempDirFileMaterializer(rootDir: Path, deleteRootOnClose: Boolean) extends FileMaterializer {
+  Files.createDirectories(rootDir)
+
   override def materialize(path: Path): URL = {
     try {
       path.toFile.toURI.toURL
@@ -52,8 +56,14 @@ private class TempDirFileMaterializer extends FileMaterializer {
     }
   }
 
-  protected def createTmp(suffix: String): Path = Files.createTempFile(null, suffix)
+  protected def createTmp(suffix: String): Path =
+    Files.createTempFile(rootDir, "selenium-", Option(suffix).filter(_.nonEmpty).orNull)
+
   protected def toURL(file: Path): URL = file.toUri.toURL
+
+  override protected def afterClose(): Unit =
+    if (deleteRootOnClose)
+      Try(Files.deleteIfExists(rootDir))
 }
 
 private class ServerDirFileMaterializer(contentDir: Path, webRoot: URL) extends FileMaterializer {
@@ -68,4 +78,6 @@ private class ServerDirFileMaterializer(contentDir: Path, webRoot: URL) extends 
     val nameURI = new URI(null, null, rel.toString, null)
     webRoot.toURI.resolve(nameURI).toURL
   }
+
+  override protected def afterClose(): Unit = ()
 }

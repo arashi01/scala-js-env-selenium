@@ -1,5 +1,6 @@
 package org.scalajs.jsenv.selenium
 
+import java.io.File
 import java.net.URL
 import java.net.URL
 import java.nio.file.Path
@@ -271,9 +272,10 @@ object Server {
  *  @param serverConfig      Embedded/external/disabled server strategy negotiated during Selenium runtime start-up.
  */
 final case class ModuleConfig(moduleKind: ModuleKind,
-                              moduleResolver: ModuleResolver,
-                              nodeModulesPaths: List[Path],
-                              serverConfig: Server) {
+                             moduleResolver: ModuleResolver,
+                             nodeModulesPaths: List[Path],
+                             serverConfig: Server,
+                             materializedFileDirectory: Option[Path]) {
 
   def withModuleKind(value: ModuleKind): ModuleConfig = copy(moduleKind = value)
 
@@ -282,11 +284,19 @@ final case class ModuleConfig(moduleKind: ModuleKind,
   def withNodeModulesPaths(paths: List[Path]): ModuleConfig = copy(nodeModulesPaths = paths)
 
   def withServerConfig(value: Server): ModuleConfig = copy(serverConfig = value)
+
+  def withMaterializedFileDirectory(value: Option[Path]): ModuleConfig =
+    copy(materializedFileDirectory = value)
+
+  def withMaterializedFileDirectory(value: Path): ModuleConfig = withMaterializedFileDirectory(Option(value))
+
+  def withMaterializedFileDirectory(value: File): ModuleConfig = withMaterializedFileDirectory(Option(value).map(_.toPath))
+
 }
 
 object ModuleConfig {
   def apply(moduleKind: ModuleKind): ModuleConfig =
-    new ModuleConfig(moduleKind, ModuleResolver.empty, Nil, Server.default)
+    new ModuleConfig(moduleKind, ModuleResolver.empty, Nil, Server.default, None)
 
   def default: ModuleConfig = apply(ModuleKind.ESModule)
 
