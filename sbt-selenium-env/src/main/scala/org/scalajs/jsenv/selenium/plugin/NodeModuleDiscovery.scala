@@ -2,13 +2,15 @@ package org.scalajs.jsenv.selenium.plugin
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 
+import scala.collection.JavaConverters._
+import scala.collection.immutable.ListMap
 import scala.collection.mutable
 import scala.util.Try
 import scala.util.Using
+import scala.util.control.NonFatal
 
-import com.github.plokhotnyuk.jsoniter_scala.core.*
-import com.github.plokhotnyuk.jsoniter_scala.macros.*
 import sbt.*
 import sbt.util.Logger
 
@@ -20,117 +22,15 @@ import sbt.util.Logger
  */
 object NodeModuleDiscovery {
 
-  // Package.json representations covering the common permutations we support
-  private case class BasicPackage(name: Option[String],
-                                  module: Option[String],
-                                  main: Option[String])
-
-  private implicit val codecBasicPackage: JsonValueCodec[BasicPackage] = JsonCodecMaker.make
-
-  private case class PackageWithStringExports(name: Option[String],
-                                              module: Option[String],
-                                              main: Option[String],
-                                              exports: Option[String])
-
-  private implicit val codecPackageWithStringExports: JsonValueCodec[PackageWithStringExports] = JsonCodecMaker.make
-
-  private case class PackageWithFlatExports(name: Option[String],
-                                            module: Option[String],
-                                            main: Option[String],
-                                            exports: Option[Map[String, String]])
-
-  private implicit val codecPackageWithFlatExports: JsonValueCodec[PackageWithFlatExports] = JsonCodecMaker.make
-
-  // JSON ADTs for parsing `exports` robustly (string | object | array of fallbacks)
-  private sealed trait ExportNode
-
-  private case class ExportString(value: String) extends ExportNode
-
-  private case class ExportObject(fields: Map[String, ExportNode]) extends ExportNode
-
-  private case class ExportArray(values: List[ExportNode]) extends ExportNode
-
-  // Codec for ExportNode that supports string, object, and array
-  private implicit val codecExportNode: JsonValueCodec[ExportNode] = new JsonValueCodec[ExportNode] {
-    override def nullValue: ExportNode = ExportObject(Map.empty)
-
-    override def decodeValue(in: JsonReader, default: ExportNode): ExportNode = {
-      in.nextToken() match {
-        case '"' =>
-          in.rollbackToken()
-          ExportString(in.readString(null))
-        case '{' =>
-          val b = Map.newBuilder[String, ExportNode]
-          if (!in.isNextToken('}')) {
-            in.rollbackToken()
-            var continue = true
-            while (continue) {
-              val key = in.readKeyAsString()
-              val v = decodeValue(in, default)
-              b += ((key, v))
-              if (!in.isNextToken(',')) {
-                if (!in.isCurrentToken('}')) in.objectEndOrCommaError()
-                continue = false
-              }
-            }
-          }
-          ExportObject(b.result())
-        case '[' =>
-          val lb = List.newBuilder[ExportNode]
-          if (!in.isNextToken(']')) {
-            in.rollbackToken()
-            var continue = true
-            while (continue) {
-              lb += decodeValue(in, default)
-              if (!in.isNextToken(',')) {
-                if (!in.isCurrentToken(']')) in.arrayEndOrCommaError()
-                continue = false
-              }
-            }
-          }
-          ExportArray(lb.result())
-        case 'n' =>
-          in.readNullOrError(default, "expected string, object or array for exports")
-        case _ =>
-          in.decodeError("expected string, object or array for exports")
-      }
-    }
-
-    override def encodeValue(x: ExportNode, out: JsonWriter): Unit = x match {
-      case ExportString(v) => out.writeVal(v)
-      case ExportObject(fields) =>
-        out.writeObjectStart()
-        fields.foreach { case (k, v) =>
-          out.writeKey(k)
-          encodeValue(v, out)
-        }
-        out.writeObjectEnd()
-      case ExportArray(values) =>
-        out.writeArrayStart()
-        var i = 0
-        while (i < values.size) {
-          encodeValue(values(i), out)
-          i += 1
-        }
-        out.writeArrayEnd()
-    }
-  }
-
-  // Full package model that includes complex `exports`
-  private case class ComplexPackage(name: Option[String],
-                                    module: Option[String],
-                                    main: Option[String],
-                                    exports: Option[ExportNode])
-
-  private implicit val codecComplexPackage: JsonValueCodec[ComplexPackage] = JsonCodecMaker.make
-
   // Resolved package descriptor
   private case class ResolvedPackage(name: String,
                                      directory: Path,
                                      mainFile: Path,
-                                     exports: Map[String, Path])
+                                     exports: ListMap[String, Path])
 
-  private val packageCache = mutable.Map.empty[Path, ResolvedPackage]
+  private case class CacheEntry(lastModified: FileTime, result: Option[ResolvedPackage])
+
+  private val packageCache = mutable.Map.empty[Path, CacheEntry]
 
   /** Generate an import map with relative paths resolved against the provided node_modules directories. */
   def generateImportMap(nodeModulesPaths: List[File], log: Logger): Map[String, String] = {
@@ -147,7 +47,7 @@ object NodeModuleDiscovery {
       val imports = mutable.LinkedHashMap.empty[String, String]
 
       existing.foreach { nodeModules =>
-        log.info(s"Scanning node_modules at: ${nodeModules.getAbsolutePath}")
+        log.debug(s"Scanning node_modules at: ${nodeModules.getAbsolutePath}")
         val rootPath = nodeModules.toPath
         val packages = discoverPackages(rootPath, log)
 
@@ -156,17 +56,9 @@ object NodeModuleDiscovery {
           imports.getOrElseUpdate(pkg.name, mainPath)
 
           pkg.exports.foreach { case (subpath, target) =>
-            val key =
-              if (subpath == ".") pkg.name
-              else {
-                val cleanSubpath = subpath.stripPrefix("./")
-                if (cleanSubpath.nonEmpty) s"${pkg.name}/$cleanSubpath" else pkg.name
-              }
-
+            val key = normalizeImportKey(pkg.name, subpath)
             val targetPath = pathToRelative(target, rootPath)
-            if (!imports.contains(key)) {
-              imports(key) = targetPath
-            }
+            imports.getOrElseUpdate(key, targetPath)
           }
         }
       }
@@ -177,123 +69,71 @@ object NodeModuleDiscovery {
 
   private def discoverPackages(root: Path, log: Logger): Seq[ResolvedPackage] = {
     if (!Files.isDirectory(root)) return Seq.empty
-    val packages = mutable.ArrayBuffer[ResolvedPackage]()
 
-    def logFailure(target: Path, cause: Throwable): Unit =
-      log.debug(s"Unable to scan ${target.toAbsolutePath}: ${cause.getMessage}")
+    listDirectories(root, log).flatMap { child =>
+      val name = child.getFileName.toString
+      if (name.startsWith("@")) {
+        listDirectories(child, log).flatMap(loadPackage(_, log))
+      } else if (!name.startsWith(".")) {
+        loadPackage(child, log).toSeq
+      } else {
+        Seq.empty
+      }
+    }
+  }
 
+  private def listDirectories(root: Path, log: Logger): Seq[Path] = {
     Try {
       Using.resource(Files.list(root)) { stream =>
-        stream.forEach { child =>
-          if (Files.isDirectory(child)) {
-            val name = child.getFileName.toString
-            if (name.startsWith("@")) {
-              Try {
-                Using.resource(Files.list(child)) { scopeStream =>
-                  scopeStream.forEach { scopedPkg =>
-                    if (Files.isDirectory(scopedPkg)) {
-                      loadPackage(scopedPkg).foreach(packages += _)
-                    }
-                  }
-                }
-              }.recover { case t => logFailure(child, t) }
-            } else if (!name.startsWith(".")) {
-              loadPackage(child).foreach(packages += _)
-            }
-          }
-        }
+        stream.iterator().asScala.filter(Files.isDirectory(_)).toList
       }
-    }.recover { case t => logFailure(root, t) }
-
-    packages.toSeq
+    }.recover { case NonFatal(t) =>
+      log.debug(s"Unable to scan ${root.toAbsolutePath}: ${t.getMessage}")
+      Seq.empty
+    }.get
   }
 
-  private def loadPackage(dir: Path): Option[ResolvedPackage] = {
+  private def loadPackage(dir: Path, log: Logger): Option[ResolvedPackage] = {
+    val pkgFile = dir.resolve("package.json")
+    if (!Files.exists(pkgFile)) return None
+
+    val lastModified = Files.getLastModifiedTime(pkgFile)
+
     packageCache.synchronized {
-      packageCache.get(dir).orElse {
-        val pkgFile = dir.resolve("package.json")
-        if (!Files.exists(pkgFile)) None
-        else {
-          Try {
-            val jsonStr = Files.readString(pkgFile)
+      packageCache.get(dir) match {
+        case Some(CacheEntry(ts, cached)) if ts == lastModified =>
+          cached
+        case _ =>
+          val result = parsePackage(dir, pkgFile, log)
+          packageCache.update(dir, CacheEntry(lastModified, result))
+          result
+      }
+    }
+  }
 
-            // Enhanced parsing with fallback strategy - but only if JSON is valid
-            parsePackageJson(dir, jsonStr) match {
-              case Some((name, mainFile, exports)) =>
-                val pkg = ResolvedPackage(name, dir, mainFile, exports)
-                packageCache.update(dir, pkg)
-                Some(pkg)
-              case None =>
-                None // Malformed JSON should be ignored
-            }
-          }.recover {
-            case _ => None // Any file reading errors should also be ignored
-          }.get
+  private def parsePackage(dir: Path, pkgFile: Path, log: Logger): Option[ResolvedPackage] = {
+    Try {
+      val jsonStr = Files.readString(pkgFile)
+      ujson.read(jsonStr)
+    } match {
+      case scala.util.Failure(t) =>
+        log.warn(s"Skipping ${dir.toAbsolutePath}: invalid package.json (${t.getMessage})")
+        None
+      case scala.util.Success(json) =>
+        json.objOpt match {
+          case None =>
+            log.warn(s"Skipping ${dir.toAbsolutePath}: package.json is not a JSON object")
+            None
+          case Some(obj) =>
+            val fields = obj.value
+            val name = fields.get("name").flatMap(_.strOpt).filter(_.nonEmpty).getOrElse(dir.getFileName.toString)
+            val moduleField = fields.get("module").flatMap(_.strOpt)
+            val mainField = fields.get("main").flatMap(_.strOpt)
+            val exports = fields.get("exports").map(flattenExports(dir, _)).getOrElse(ListMap.empty)
+            val mainFile = resolveMainFile(dir, moduleField, mainField, exports)
+            Some(ResolvedPackage(name, dir, mainFile, exports))
         }
-      }
     }
-  }
-
-  private def parsePackageJson(dir: Path, jsonStr: String): Option[(String, Path, Map[String, Path])] = {
-    // Try different parsing strategies in order of complexity
-
-    // 1. Check if this is a complex exports case first (contains `exports` that isn't a simple string/flat map)
-    if (jsonStr.contains("\"exports\"")) {
-      Try {
-        parseComplexExports(dir, jsonStr)
-      }.toOption.foreach(result => return Some(result))
-    }
-
-    // 2. Try simple flat exports
-    Try {
-      val pkg = readFromString[PackageWithFlatExports](jsonStr)
-      val name = pkg.name.getOrElse(dir.getFileName.toString)
-      val mainFile = resolveMainFile(dir, pkg.module, pkg.main, None)
-      val exports = pkg.exports.getOrElse(Map.empty).map { case (k, v) =>
-        k -> dir.resolve(v.stripPrefix("./").replace('\\', '/'))
-      }.filter { case (_, path) => Files.exists(path) }
-      (name, mainFile, exports)
-    }.toOption.foreach(result => return Some(result))
-
-    // 3. Try string exports
-    Try {
-      val pkg = readFromString[PackageWithStringExports](jsonStr)
-      val name = pkg.name.getOrElse(dir.getFileName.toString)
-      val mainFile = resolveMainFile(dir, pkg.module, pkg.main, pkg.exports)
-      val exports = pkg.exports match {
-        case Some(s) =>
-          val exportPath = dir.resolve(s.stripPrefix("./").replace('\\', '/'))
-          if (Files.exists(exportPath)) Map("." -> exportPath) else Map.empty[String, Path]
-        case None => Map.empty[String, Path]
-      }
-      (name, mainFile, exports)
-    }.toOption.foreach(result => return Some(result))
-
-    // 4. Basic package without exports
-    Try {
-      val pkg = readFromString[BasicPackage](jsonStr)
-      val name = pkg.name.getOrElse(dir.getFileName.toString)
-      val mainFile = resolveMainFile(dir, pkg.module, pkg.main, None)
-      (name, mainFile, Map.empty[String, Path])
-    }.toOption.foreach(result => return Some(result))
-
-    // 5. If all parsing attempts fail, return None (malformed JSON should be ignored)
-    None
-  }
-
-  private def parseComplexExports(dir: Path, jsonStr: String): (String, Path, Map[String, Path]) = {
-    // Parse the package.json with a codec that understands complex `exports`
-    val pkg = readFromString[ComplexPackage](jsonStr)
-    val name = pkg.name.getOrElse(dir.getFileName.toString)
-    val module = pkg.module
-    val main = pkg.main
-
-    val exportsMap: Map[String, Path] = pkg.exports
-      .map(exp => flattenExports(dir, exp))
-      .getOrElse(Map.empty)
-
-    val mainFile = resolveMainFileWithExports(dir, module, main, exportsMap)
-    (name, mainFile, exportsMap)
   }
 
   private val conditionPreference: Seq[String] = Seq(
@@ -307,64 +147,80 @@ object NodeModuleDiscovery {
     "require"
   )
 
-  // Flatten an ExportNode at the root `exports` into subpath -> Path
-  private def flattenExports(dir: Path, node: ExportNode): Map[String, Path] = node match {
-    case ExportString(v) =>
-      val normalizedPath = v.stripPrefix("./").replace('\\', '/')
-      val p = dir.resolve(normalizedPath)
-      if (Files.exists(p)) Map("." -> p) else Map.empty
-    case ExportArray(values) =>
-      // Iterate fallbacks until one works for '.'
-      values.iterator.map(n => flattenExports(dir, n).get(".")).collectFirst { case Some(p) => Map("." -> p) }.getOrElse(Map.empty)
-    case ExportObject(fields) =>
-      val (subpaths, others) = fields.partition { case (k, _) => k == "." || k.startsWith("./") }
-      if (subpaths.nonEmpty) {
-        subpaths.flatMap { case (k, v) =>
-          selectPath(dir, v).map { p => (k, p) }
-        }
-      } else {
-        // Treat as conditional export for '.'
-        selectPath(dir, ExportObject(others)).map(p => Map("." -> p)).getOrElse(Map.empty)
+  private def flattenExports(dir: Path, value: ujson.Value): ListMap[String, Path] = value match {
+    case ujson.Str(path) =>
+      pathFor(dir, path).map(p => ListMap("." -> p)).getOrElse(ListMap.empty)
+    case ujson.Arr(values) =>
+      firstOption(values.iterator.map(v => flattenExports(dir, v).get("."))).flatten
+        .map(path => ListMap("." -> path))
+        .getOrElse(ListMap.empty)
+    case obj: ujson.Obj =>
+      val subBuilder = Vector.newBuilder[(String, ujson.Value)]
+      val conditionalBuilder = Vector.newBuilder[(String, ujson.Value)]
+
+      obj.value.iterator.foreach { entry =>
+        val (key, v) = entry
+        if (key == "." || key.startsWith("./")) subBuilder += ((key, v))
+        else conditionalBuilder += ((key, v))
       }
-  }
 
-  // Select the best path from an ExportNode according to condition preference and existence
-  private def selectPath(dir: Path, node: ExportNode): Option[Path] = node match {
-    case ExportString(v) =>
-      val normalizedPath = v.stripPrefix("./").replace('\\', '/')
-      val p = dir.resolve(normalizedPath)
-      Some(p).filter(Files.exists(_))
-    case ExportArray(values) =>
-      values.view.flatMap(n => selectPath(dir, n)).headOption
-    case ExportObject(fields) =>
-      // If object has condition keys, try by preference; conditions can be nested
-      // 1) Try preferred conditions
-      conditionPreference.view
-        .flatMap(k => fields.get(k).flatMap(n => selectPath(dir, n)))
-        .headOption
-        // 2) Else, try any entry in order until we find an existing path
-        .orElse {
-          fields.view.flatMap { case (_, v) => selectPath(dir, v) }.headOption
+      val resolvedSubPaths = subBuilder.result().foldLeft(ListMap.empty[String, Path]) { case (acc, (key, v)) =>
+        val normalizedKey = if (key == ".") "." else key
+        resolveExportTarget(dir, v) match {
+          case Some(path) => acc + (normalizedKey -> path)
+          case None       => acc
         }
+      }
+
+      val conditional = conditionalBuilder.result()
+
+      if (resolvedSubPaths.nonEmpty || conditional.isEmpty) {
+        resolvedSubPaths
+      } else {
+        val conditionalObj = ujson.Obj.from(conditional)
+        resolveExportTarget(dir, conditionalObj).map(path => ListMap("." -> path)).getOrElse(ListMap.empty)
+      }
+    case _ => ListMap.empty
   }
 
-  private def resolveMainFile(dir: Path, module: Option[String], main: Option[String], exports: Option[String]): Path = {
-    // Priority: exports > module > main > index.js
-    val candidates = Seq(
-      exports.map(s => dir.resolve(s.stripPrefix("./").replace('\\', '/'))),
-      module.map(s => dir.resolve(s.stripPrefix("./").replace('\\', '/'))),
-      main.map(s => dir.resolve(s.stripPrefix("./").replace('\\', '/')))
-    ).flatten :+ dir.resolve("index.js")
-
-    candidates.find(Files.exists(_)).getOrElse(dir.resolve("index.js"))
+  private def resolveExportTarget(dir: Path, value: ujson.Value): Option[Path] = value match {
+    case ujson.Str(path) => pathFor(dir, path)
+    case ujson.Arr(values) => firstOption(values.iterator.flatMap(v => resolveExportTarget(dir, v)))
+    case obj: ujson.Obj =>
+      firstOption(conditionPreference.iterator.flatMap { cond =>
+        obj.value.get(cond).flatMap(v => resolveExportTarget(dir, v))
+      }).orElse(firstOption(obj.value.iterator.flatMap { case (_, v) => resolveExportTarget(dir, v) }))
+    case _ => None
   }
 
-  private def resolveMainFileWithExports(dir: Path, module: Option[String], main: Option[String], exports: Map[String, Path]): Path = {
-    // Check if exports has a "." entry first
-    exports.get(".").filter(Files.exists(_)).getOrElse {
-      resolveMainFile(dir, module, main, None)
+  private def resolveMainFile(dir: Path,
+                              module: Option[String],
+                              main: Option[String],
+                              exports: ListMap[String, Path]): Path = {
+    exports.get(".")
+      .orElse(module.flatMap(pathFor(dir, _)))
+      .orElse(main.flatMap(pathFor(dir, _)))
+      .getOrElse(dir.resolve("index.js"))
+  }
+
+  private def pathFor(dir: Path, raw: String): Option[Path] = {
+    val normalized = normalizePath(raw)
+    val candidate = if (normalized.isEmpty) dir else dir.resolve(normalized)
+    Some(candidate).filter(Files.exists(_))
+  }
+
+  private def normalizeImportKey(pkgName: String, subpath: String): String = {
+    if (subpath == ".") pkgName
+    else {
+      val clean = subpath.stripPrefix("./")
+      if (clean.nonEmpty) s"$pkgName/$clean" else pkgName
     }
   }
+
+  private def normalizePath(raw: String): String = raw.stripPrefix("./").replace('\\', '/')
+
+  private def firstOption[T](iterator: Iterator[T]): Option[T] =
+    if (iterator.hasNext) Some(iterator.next()) else None
 
   private def pathToRelative(path: Path, root: Path): String = {
     val relative = root.relativize(path).toString.replace('\\', '/')

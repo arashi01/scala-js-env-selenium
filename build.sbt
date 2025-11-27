@@ -22,8 +22,7 @@ val dependencies = new {
   val `scalajs-js-envs-test-kit` = `scalajs-js-envs`.withName("scalajs-js-envs-test-kit")
   val `scala-js-plugin` = "org.scala-js" % "sbt-scalajs" % "1.20.1"
   val `selenium-java` = "org.seleniumhq.selenium" % "selenium-java" % "4.36.0"
-  val `jsoniter-scala-core` = "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-core" % "2.38.3"
-  val `jsoniter-scala-macros` = `jsoniter-scala-core`.withName("jsoniter-scala-macros")
+  val ujson = "com.lihaoyi" %% "ujson" % "4.4.1"
   val `junit-interface` = "com.novocode" % "junit-interface" % "0.11"
   val undertow = "io.undertow" % "undertow-core" % "2.3.20.Final"
 }
@@ -55,8 +54,7 @@ val `sbt-selenium-env`: Project =
     .settings(addSbtPlugin(dependencies.`scala-js-plugin`))
     .settings(
       libraryDependencies ++= List(
-        dependencies.`jsoniter-scala-core`,
-        dependencies.`jsoniter-scala-macros` % Provided,
+        dependencies.ujson,
         dependencies.`junit-interface` % Test,
       )
     )
