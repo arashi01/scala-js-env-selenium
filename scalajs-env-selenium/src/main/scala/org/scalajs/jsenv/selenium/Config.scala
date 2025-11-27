@@ -1,5 +1,7 @@
 package org.scalajs.jsenv.selenium
 
+import java.net.URL
+import java.net.URL
 import java.nio.file.Path
 import java.util.logging.Level as JULLevel
 
@@ -7,7 +9,7 @@ import org.scalajs.logging.Level as JSLevel
 import org.scalajs.logging.Logger as JSLogger
 
 /**
- * Optional browser-specific knobs that complement the high-level [[BrowserConfig]].
+ * Optional browser-specific knobs that complement the high-level [[BrowserProfile]].
  *
  *  @param arguments Command-line flags forwarded to the underlying Selenium options. They are appended via
  *                   `Browser.configureChromiumOptions` for Chromium-based browsers or corresponding Firefox
@@ -20,10 +22,26 @@ import org.scalajs.logging.Logger as JSLogger
  *  @param environment Environment-like metadata attached to the capabilities block. Remote sessions use
  *                     `environment("browserName")` to infer a browser default inside [[Browser.Remote]].
  */
-final case class BrowserCapabilities(arguments: Seq[String] = Seq.empty,
-                                     preferences: Map[String, Any] = Map.empty,
-                                     extensions: Seq[Path] = Seq.empty,
-                                     environment: Map[String, String] = Map.empty)
+final case class BrowserCapabilities(arguments: Seq[String],
+                                     preferences: Map[String, Any],
+                                     extensions: Seq[Path],
+                                     environment: Map[String, String]) {
+
+  def withArguments(values: Seq[String]): BrowserCapabilities = copy(arguments = values)
+
+  def withPreferences(values: Map[String, Any]): BrowserCapabilities = copy(preferences = values)
+
+  def withExtensions(values: Seq[Path]): BrowserCapabilities = copy(extensions = values)
+
+  def withEnvironment(values: Map[String, String]): BrowserCapabilities = copy(environment = values)
+}
+
+object BrowserCapabilities {
+  def empty: BrowserCapabilities =
+    new BrowserCapabilities(Seq.empty, Map.empty, Seq.empty, Map.empty)
+
+  def apply(): BrowserCapabilities = empty
+}
 
 /** Marker type describing the mobile emulation profile requested for Chromium-based browsers. */
 sealed trait MobileDevice
@@ -55,9 +73,21 @@ object MobileDevice {
  *  @param noProxy     Explicit bypass hosts appended to `Proxy#setNoProxy` as a comma-separated list.
  */
 final case class ProxyConfig(proxyType: String,
-                             httpProxy: Option[String] = None,
-                             sslProxy: Option[String] = None,
-                             noProxy: Seq[String] = Seq.empty)
+                             httpProxy: Option[String],
+                             sslProxy: Option[String],
+                             noProxy: Seq[String]) {
+
+  def withHttpProxy(value: Option[String]): ProxyConfig = copy(httpProxy = value)
+
+  def withSslProxy(value: Option[String]): ProxyConfig = copy(sslProxy = value)
+
+  def withNoProxy(entries: Seq[String]): ProxyConfig = copy(noProxy = entries)
+}
+
+object ProxyConfig {
+  def apply(proxyType: String): ProxyConfig =
+    new ProxyConfig(proxyType, None, None, Seq.empty)
+}
 
 /**
  * Mirrors Selenium's page load strategies and bridges them via [[toSelenium]].
@@ -96,7 +126,13 @@ object DriverProvider {
   case object SeleniumManager extends DriverProvider
 
   /** Supplies a custom WebDriver binary and, optionally, an alternate browser executable. */
-  final case class Custom(driverPath: Path, browserBinary: Option[Path] = None) extends DriverProvider
+  final case class Custom(driverPath: Path, browserBinary: Option[Path]) extends DriverProvider {
+    def withBrowserBinary(value: Option[Path]): Custom = copy(browserBinary = value)
+  }
+
+  object Custom {
+    def apply(driverPath: Path): Custom = new Custom(driverPath, None)
+  }
 }
 
 /**
@@ -119,16 +155,65 @@ object DriverProvider {
  * @param pageLoadStrategy  Delegates to Selenium's page load strategy enum to alter navigation timeouts.
  * @param enableDevTools    Enables Chromium DevTools via the `se:cdp` capability when possible (best effort).
  */
-final case class BrowserConfig(browser: Browser,
-                               headless: Boolean = false,
-                               driverProvider: DriverProvider = DriverProvider.SeleniumManager,
-                               capabilities: BrowserCapabilities = BrowserCapabilities(),
-                               windowSize: Option[(Int, Int)] = None,
-                               mobileEmulation: Option[MobileDevice] = None,
-                               acceptInsecureCerts: Boolean = false,
-                               proxy: Option[ProxyConfig] = None,
-                               pageLoadStrategy: PageLoadStrategy = PageLoadStrategy.Normal,
-                               enableDevTools: Boolean = false)
+final case class BrowserProfile(browser: Browser,
+                               headless: Boolean,
+                               driverProvider: DriverProvider,
+                               capabilities: BrowserCapabilities,
+                               windowSize: Option[(Int, Int)],
+                               mobileEmulation: Option[MobileDevice],
+                               acceptInsecureCerts: Boolean,
+                               proxy: Option[ProxyConfig],
+                               pageLoadStrategy: PageLoadStrategy,
+                               enableDevTools: Boolean) {
+
+  def withBrowser(value: Browser): BrowserProfile = copy(browser = value)
+
+  def withHeadless(value: Boolean): BrowserProfile = copy(headless = value)
+
+  def withDriverProvider(value: DriverProvider): BrowserProfile = copy(driverProvider = value)
+
+  def withCapabilities(value: BrowserCapabilities): BrowserProfile = copy(capabilities = value)
+
+  def withWindowSize(value: Option[(Int, Int)]): BrowserProfile = copy(windowSize = value)
+
+  def withMobileEmulation(value: Option[MobileDevice]): BrowserProfile = copy(mobileEmulation = value)
+
+  def withAcceptInsecureCerts(value: Boolean): BrowserProfile = copy(acceptInsecureCerts = value)
+
+  def withProxy(value: Option[ProxyConfig]): BrowserProfile = copy(proxy = value)
+
+  def withPageLoadStrategy(value: PageLoadStrategy): BrowserProfile = copy(pageLoadStrategy = value)
+
+  def withEnableDevTools(value: Boolean): BrowserProfile = copy(enableDevTools = value)
+}
+
+object BrowserProfile {
+  def apply(browser: Browser): BrowserProfile =
+    new BrowserProfile(
+      browser = browser,
+      headless = false,
+      driverProvider = DriverProvider.SeleniumManager,
+      capabilities = BrowserCapabilities.empty,
+      windowSize = None,
+      mobileEmulation = None,
+      acceptInsecureCerts = false,
+      proxy = None,
+      pageLoadStrategy = PageLoadStrategy.Normal,
+      enableDevTools = false
+    )
+
+  def chrome: BrowserProfile = apply(Browser.Chrome).withHeadless(true)
+
+  def firefox: BrowserProfile = apply(Browser.Firefox).withHeadless(true)
+
+  def edge: BrowserProfile = apply(Browser.Edge).withHeadless(true)
+
+  def safari: BrowserProfile = apply(Browser.Safari)
+
+  def remote(endpoint: URL): BrowserProfile = apply(Browser.Remote(endpoint)).withHeadless(true)
+
+  def default: BrowserProfile = chrome
+}
 
 // We intentionally keep a local ModuleKind to express desired tag type at runtime.
 /** Controls how Scala.js artifacts are embedded on the HTML page. */
@@ -161,13 +246,20 @@ sealed trait Server extends Product with Serializable
 
 object Server {
   /** Spins up a managed HTTP dev server on the supplied (or random) port. */
-  final case class Embedded(port: Option[Int] = None) extends Server
+  final case class Embedded(port: Option[Int]) extends Server {
+    def withPort(value: Option[Int]): Embedded = copy(port = value)
+  }
   /** Points to a user-managed HTTP endpoint that already serves the compiled assets. */
   final case class External(baseUrl: String) extends Server
   case object Disabled extends Server
-  
+
+  object Embedded {
+    def apply(): Embedded = new Embedded(None)
+    def atPort(port: Int): Embedded = new Embedded(Some(port))
+  }
+
   /** Default configuration: embedded server with random port */
-  val default: Server = Embedded(None)
+  val default: Server = Embedded()
 }
 
 /**
@@ -179,9 +271,29 @@ object Server {
  *  @param serverConfig      Embedded/external/disabled server strategy negotiated during Selenium runtime start-up.
  */
 final case class ModuleConfig(moduleKind: ModuleKind,
-                              moduleResolver: ModuleResolver = ModuleResolver.empty,
-                              nodeModulesPaths: List[Path] = Nil,
-                              serverConfig: Server = Server.default)
+                              moduleResolver: ModuleResolver,
+                              nodeModulesPaths: List[Path],
+                              serverConfig: Server) {
+
+  def withModuleKind(value: ModuleKind): ModuleConfig = copy(moduleKind = value)
+
+  def withModuleResolver(value: ModuleResolver): ModuleConfig = copy(moduleResolver = value)
+
+  def withNodeModulesPaths(paths: List[Path]): ModuleConfig = copy(nodeModulesPaths = paths)
+
+  def withServerConfig(value: Server): ModuleConfig = copy(serverConfig = value)
+}
+
+object ModuleConfig {
+  def apply(moduleKind: ModuleKind): ModuleConfig =
+    new ModuleConfig(moduleKind, ModuleResolver.empty, Nil, Server.default)
+
+  def default: ModuleConfig = apply(ModuleKind.ESModule)
+
+  def esModule: ModuleConfig = apply(ModuleKind.ESModule)
+
+  def script: ModuleConfig = apply(ModuleKind.Script)
+}
 
 /**
  * Consolidates all runtime timeout knobs expressed in seconds.
@@ -197,48 +309,135 @@ final case class ModuleConfig(moduleKind: ModuleKind,
  */
 final case class TimeoutConfig(script: Int,
                                page: Int,
-                               implicitWait: Option[Int] = None,
-                               moduleLoadWait: Int = TimeoutConfig.DefaultModuleLoadWait) {
+                               implicitWait: Option[Int],
+                               moduleLoadWait: Int) {
   require(script > 0, s"Script timeout must be positive, got: $script")
   require(page > 0, s"Page timeout must be positive, got: $page")
   implicitWait.foreach { value =>
     require(value > 0, s"Implicit wait timeout must be positive, got: $value")
   }
   require(moduleLoadWait > 0, s"Module load timeout must be positive, got: $moduleLoadWait")
+
+  def withScriptTimeout(value: Int): TimeoutConfig = copy(script = value)
+
+  def withPageTimeout(value: Int): TimeoutConfig = copy(page = value)
+
+  def withImplicitWait(value: Option[Int]): TimeoutConfig = copy(implicitWait = value)
+
+  def withModuleLoadWait(value: Int): TimeoutConfig = copy(moduleLoadWait = value)
 }
 
 object TimeoutConfig {
   val DefaultModuleLoadWait: Int = 30
+
+  def apply(script: Int, page: Int): TimeoutConfig =
+    new TimeoutConfig(script, page, None, DefaultModuleLoadWait)
+
+  def apply(script: Int, page: Int, implicitWait: Option[Int]): TimeoutConfig =
+    new TimeoutConfig(script, page, implicitWait, DefaultModuleLoadWait)
+
+  def defaults(): TimeoutConfig = apply(30, 30)
+
+  def default: TimeoutConfig = defaults()
 }
 
-/**
- * Aggregate Selenium JS env configuration passed into the Selenium runtime entry points.
- *
- * @param browser               Browser-specific knobs, forwarded to [[Browser]] factories before session creation.
- * @param moduleConfig          Module resolver + dev-server wiring for HTML/JS materialisation handled by the Selenium runtime.
- * @param timeoutConfig         Timeouts enforced both in WebDriver and inside the generated setup script.
- * @param enableDevTools        Mirrors [[BrowserConfig.enableDevTools]] at the top level for convenience.
- * @param failOnJavaScriptErrors When true (default) any captured JavaScript error aborts the run. When false the
- *                              errors are logged but execution continues (useful for exploratory debugging).
- * @param httpLogLevel          Minimum JUL level forwarded from Undertow/XNIO/JBoss subsystems.
- * @param seleniumLogLevel      Minimum JUL level forwarded from Selenium WebDriver subsystems.
- * @param minLogLevel           Minimum logging level for filtering. Messages below this level are suppressed.
- * @param environmentVariables  Key-value pairs exposed to user code via `window.__SCALAJS_ENV__` within
- *                              the generated HTML page. Merge precedence favours `RunConfig.env` during execution.
- * @param initScript            Optional JavaScript snippet injected ahead of application modules in the generated
- *                              HTML page.
- * @param moduleLoadingStrategy Completion mode for Scala.js modules (auto/wait/manual) used by the JS setup helpers.
- * @param logger                Internal logger abstraction receiving diagnostic output throughout the run lifecycle.
- */
-final case class SeleniumConfig(browser: BrowserConfig,
-                                moduleConfig: ModuleConfig,
-                                timeoutConfig: TimeoutConfig,
-                                enableDevTools: Boolean = false,
-                                failOnJavaScriptErrors: Boolean = true,
-                                httpLogLevel: JULLevel = JULLevel.WARNING,
-                                seleniumLogLevel: JULLevel = JULLevel.WARNING,
-                                minLogLevel: JSLevel = JSLevel.Info,
-                                environmentVariables: Map[String, String] = Map.empty,
-                                initScript: Option[String] = None,
-                                moduleLoadingStrategy: ModuleLoadStrategy = ModuleLoadStrategy.Auto,
-                                logger: JSLogger = NoOpLogger)
+/** Groups module delivery, environment variables, and bootstrap tweaks. */
+final case class RuntimeProfile(module: ModuleConfig,
+                                environmentVariables: Map[String, String],
+                                initScript: Option[String]) {
+
+  def withModule(value: ModuleConfig): RuntimeProfile = copy(module = value)
+
+  def configureModule(modifier: ModuleConfig => ModuleConfig): RuntimeProfile =
+    copy(module = modifier(module))
+
+  def withEnvironmentVariables(values: Map[String, String]): RuntimeProfile =
+    copy(environmentVariables = values)
+
+  def withInitScript(value: Option[String]): RuntimeProfile = copy(initScript = value)
+}
+
+object RuntimeProfile {
+  def apply(module: ModuleConfig): RuntimeProfile =
+    new RuntimeProfile(module, Map.empty, None)
+
+  def default: RuntimeProfile = apply(ModuleConfig.default)
+}
+
+/** Execution-time controls for logging, timeouts, and lifecycle. */
+final case class ExecutionProfile(timeouts: TimeoutConfig,
+                                  moduleLoading: ModuleLoadStrategy,
+                                  failOnJavaScriptErrors: Boolean,
+                                  keepAlive: Boolean,
+                                  httpLogLevel: JULLevel,
+                                  seleniumLogLevel: JULLevel,
+                                  minLogLevel: JSLevel) {
+
+  def withTimeouts(value: TimeoutConfig): ExecutionProfile = copy(timeouts = value)
+
+  def configureTimeouts(modifier: TimeoutConfig => TimeoutConfig): ExecutionProfile =
+    copy(timeouts = modifier(timeouts))
+
+  def withModuleLoading(value: ModuleLoadStrategy): ExecutionProfile = copy(moduleLoading = value)
+
+  def withFailOnJavaScriptErrors(value: Boolean): ExecutionProfile = copy(failOnJavaScriptErrors = value)
+
+  def withKeepAlive(value: Boolean): ExecutionProfile = copy(keepAlive = value)
+
+  def withHttpLogLevel(value: JULLevel): ExecutionProfile = copy(httpLogLevel = value)
+
+  def withSeleniumLogLevel(value: JULLevel): ExecutionProfile = copy(seleniumLogLevel = value)
+
+  def withMinLogLevel(value: JSLevel): ExecutionProfile = copy(minLogLevel = value)
+}
+
+object ExecutionProfile {
+  def apply(timeouts: TimeoutConfig): ExecutionProfile =
+    new ExecutionProfile(
+      timeouts = timeouts,
+      moduleLoading = ModuleLoadStrategy.Auto,
+      failOnJavaScriptErrors = true,
+      keepAlive = false,
+      httpLogLevel = JULLevel.WARNING,
+      seleniumLogLevel = JULLevel.WARNING,
+      minLogLevel = JSLevel.Info
+    )
+
+  def default: ExecutionProfile = apply(TimeoutConfig.default)
+}
+
+/** Aggregate Selenium configuration composed of browser, runtime, and execution profiles. */
+final case class SeleniumConfig(browser: BrowserProfile,
+                                runtime: RuntimeProfile,
+                                execution: ExecutionProfile,
+                                logger: JSLogger) {
+
+  def withBrowser(value: BrowserProfile): SeleniumConfig = copy(browser = value)
+
+  def configureBrowser(modifier: BrowserProfile => BrowserProfile): SeleniumConfig =
+    copy(browser = modifier(browser))
+
+  def withRuntime(value: RuntimeProfile): SeleniumConfig = copy(runtime = value)
+
+  def configureRuntime(modifier: RuntimeProfile => RuntimeProfile): SeleniumConfig =
+    copy(runtime = modifier(runtime))
+
+  def withExecution(value: ExecutionProfile): SeleniumConfig = copy(execution = value)
+
+  def configureExecution(modifier: ExecutionProfile => ExecutionProfile): SeleniumConfig =
+    copy(execution = modifier(execution))
+
+  def withLogger(value: JSLogger): SeleniumConfig = copy(logger = value)
+}
+
+object SeleniumConfig {
+  def apply(browser: BrowserProfile, runtime: RuntimeProfile, execution: ExecutionProfile): SeleniumConfig =
+    new SeleniumConfig(browser, runtime, execution, NoOpLogger)
+
+  def default: SeleniumConfig = new SeleniumConfig(
+    browser = BrowserProfile.default,
+    runtime = RuntimeProfile.default,
+    execution = ExecutionProfile.default,
+    logger = NoOpLogger
+  )
+}

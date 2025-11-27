@@ -51,6 +51,28 @@ private object SeleniumRun {
     def cleanupAll(): Unit = {
       runs.keySet().asScala.foreach(run => Try(run.close()))
       runs.clear()
+      KeepAliveRegistry.cleanupAll()
+    }
+  }
+
+  private object KeepAliveRegistry {
+    private final case class Entry(driver: WebDriver, browserName: String)
+    private val preservedDrivers = new ConcurrentLinkedQueue[Entry]()
+
+    def register(driver: WebDriver, browserName: String, logger: JSLogger): Unit = {
+      preservedDrivers.add(Entry(driver, browserName))
+      logger.info(s"Execution keep-alive enabled — leaving $browserName WebDriver session open until SeleniumJSEnv shuts down.")
+    }
+
+    def cleanupAll(): Unit = {
+      Iterator
+        .continually(preservedDrivers.poll())
+        .takeWhile(_ != null)
+        .foreach { entry =>
+          Try(entry.driver.quit()).recover {
+            case t => System.err.println(s"Failed to close keep-alive ${entry.browserName} session: ${t.getMessage}")
+          }
+        }
     }
   }
 
@@ -143,18 +165,28 @@ private object SeleniumRun {
 
     Try {
       // Merge run-scoped aspects (env & logger) into a per-run effective config
-      val mergedEnv = config.environmentVariables ++ runConfig.env // runConfig.env takes precedence
+      val mergedEnv = config.runtime.environmentVariables ++ runConfig.env // runConfig.env takes precedence
       val mergedLogger = mergeLoggers(config.logger, runConfig.logger)
-      val filteredLogger = FilteringLogger(mergedLogger, config.minLogLevel)
-      LoggingConfig.configureDependencyLogging(filteredLogger, config.httpLogLevel, config.seleniumLogLevel)
+      val filteredLogger = FilteringLogger(mergedLogger, config.execution.minLogLevel)
+      LoggingConfig.configureDependencyLogging(filteredLogger, config.execution.httpLogLevel, config.execution.seleniumLogLevel)
+      val effectiveRuntime = config.runtime.withEnvironmentVariables(mergedEnv)
       val effectiveConfig = config.copy(
-        environmentVariables = mergedEnv,
+        runtime = effectiveRuntime,
         logger = filteredLogger
       )
+      if (effectiveConfig.execution.keepAlive) {
+        val env = scala.sys.env
+        val isCI = env.contains("CI") || env.contains("GITHUB_ACTIONS")
+        val baseMsg = s"Execution keep-alive is enabled for ${effectiveConfig.browser.browser.name}."
+        if (isCI)
+          filteredLogger.warn(baseMsg + " CI-like environment variables detected; browsers will remain running until the build exits.")
+        else
+          filteredLogger.info(baseMsg + " Close the browser manually or call SeleniumJSEnv.close() to terminate it.")
+      }
       effectiveConfig.logger.debug(s"Using Selenium driver provider: ${effectiveConfig.browser.driverProvider}")
 
       // Determine server configuration and setup materializer
-      val (devServerHandleOpt, materializer) = effectiveConfig.moduleConfig.serverConfig match {
+      val (devServerHandleOpt, materializer) = effectiveConfig.runtime.module.serverConfig match {
         case Server.Embedded(port) =>
           // Use embedded server with pooled lifecycle
           val outputDir = input.collectFirst {
@@ -164,7 +196,7 @@ private object SeleniumRun {
 
           val handle = DevServerPool.acquire(
             outputDir,
-            effectiveConfig.moduleConfig.nodeModulesPaths,
+            effectiveConfig.runtime.module.nodeModulesPaths,
             port,
             effectiveConfig.logger
           )
@@ -203,12 +235,12 @@ private object SeleniumRun {
       val setupJsPath = JSSetup.setupFile(
         enableCom,
         Nil,
-        effectiveConfig.moduleLoadingStrategy,
-        effectiveConfig.timeoutConfig
+        effectiveConfig.execution.moduleLoading,
+        effectiveConfig.execution.timeouts
       )
 
       val importMapTag: Option[String] = devServerHandleOpt.map { handle =>
-        val resolver = effectiveConfig.moduleConfig.moduleResolver
+        val resolver = effectiveConfig.runtime.module.moduleResolver
 
         effectiveConfig.logger.info(s"ES module import map contains ${resolver.importMap.size} mapping(s)")
 
@@ -231,13 +263,13 @@ private object SeleniumRun {
       // Apply configured timeouts if possible
       Try {
         val tm = driver.manage().timeouts()
-        tm.pageLoadTimeout(java.time.Duration.ofSeconds(effectiveConfig.timeoutConfig.page.toLong))
-        tm.scriptTimeout(java.time.Duration.ofSeconds(effectiveConfig.timeoutConfig.script.toLong))
-        effectiveConfig.timeoutConfig.implicitWait.foreach { seconds =>
+        tm.pageLoadTimeout(java.time.Duration.ofSeconds(effectiveConfig.execution.timeouts.page.toLong))
+        tm.scriptTimeout(java.time.Duration.ofSeconds(effectiveConfig.execution.timeouts.script.toLong))
+        effectiveConfig.execution.timeouts.implicitWait.foreach { seconds =>
           tm.implicitlyWait(java.time.Duration.ofSeconds(seconds.toLong))
         }
-        effectiveConfig.logger.debug(s"WebDriver timeouts configured: page=${effectiveConfig.timeoutConfig.page}s, script=${effectiveConfig.timeoutConfig.script}s" +
-          effectiveConfig.timeoutConfig.implicitWait.fold("")(w => s", implicit=$w" + "s"))
+        effectiveConfig.logger.debug(s"WebDriver timeouts configured: page=${effectiveConfig.execution.timeouts.page}s, script=${effectiveConfig.execution.timeouts.script}s" +
+          effectiveConfig.execution.timeouts.implicitWait.fold("")(w => s", implicit=$w" + "s"))
       }.recover {
         case ex =>
           effectiveConfig.logger.warn(s"Failed to configure WebDriver timeouts: ${ex.getMessage}")
@@ -294,9 +326,9 @@ private object SeleniumRun {
     }
 
     // Environment variables injection
-    val envScript = if (cfg.environmentVariables.nonEmpty) {
-      cfg.logger.debug(s"Injecting ${cfg.environmentVariables.size} environment variable(s) into test page")
-      val pairs = cfg.environmentVariables.map { case (k, v) =>
+    val envScript = if (cfg.runtime.environmentVariables.nonEmpty) {
+      cfg.logger.debug(s"Injecting ${cfg.runtime.environmentVariables.size} environment variable(s) into test page")
+      val pairs = cfg.runtime.environmentVariables.map { case (k, v) =>
         val kk = Util.escapeJs(k)
         val vv = Util.escapeJs(v)
         s"window.__SCALAJS_ENV__ = window.__SCALAJS_ENV__ || {}; window.__SCALAJS_ENV__['$kk'] = '$vv';"
@@ -304,7 +336,7 @@ private object SeleniumRun {
       s"<script>\n        $pairs\n      </script>"
     } else ""
 
-    val initScriptTag = cfg.initScript.fold("") { code =>
+    val initScriptTag = cfg.runtime.initScript.fold("") { code =>
       cfg.logger.debug(s"Including initialisation script (${code.length} bytes)")
       s"<script>\n      $code\n    </script>"
     }
@@ -368,18 +400,19 @@ private object SeleniumRun {
     }(pollingEc)
 
     val future: Future[Unit] = handler.transform((outcome: Try[Unit]) => {
-      cleanup()
+      cleanup(forceDriverQuit = false)
       outcome
     })(SeleniumRun.callbackEc)
 
     def close(): Unit = {
       stopFlag.set(true)
-      cleanup()
+      cleanup(forceDriverQuit = true)
     }
 
-    private def cleanup(): Unit = {
+    private def cleanup(forceDriverQuit: Boolean): Unit = {
       if (cleanedUp.compareAndSet(false, true)) {
-        SeleniumRun.cleanup(driver, streams, materializer, devServerHandle, pollingEc)
+        val preserveDriver = cfg.execution.keepAlive && !forceDriverQuit
+        SeleniumRun.cleanup(driver, cfg, streams, materializer, devServerHandle, pollingEc, preserveDriver)
         SeleniumRun.Registry.unregister(this)
       }
     }
@@ -473,7 +506,7 @@ private object SeleniumRun {
       val capturedErrors = Option(data.get("errors")).map(_.asScala.toList).getOrElse(Nil)
       if (capturedErrors.nonEmpty) {
         capturedErrors.foreach(err => cfg.logger.error(s"JavaScript error: $err"))
-        if (cfg.failOnJavaScriptErrors) {
+        if (cfg.execution.failOnJavaScriptErrors) {
           val first = capturedErrors.headOption.getOrElse("Unknown JavaScript error")
           throw new JSException(s"JavaScript error: $first", None)
         }
@@ -515,14 +548,18 @@ private object SeleniumRun {
   }
 
   private def cleanup(driver: WebDriver,
+                      cfg: SeleniumConfig,
                       streams: OutputStreams.Streams,
                       materializer: FileMaterializer,
                       devServerHandle: Option[DevServerPool.Handle],
-                      executor: ExecutionContextExecutorService): Unit = {
+                      executor: ExecutionContextExecutorService,
+                      preserveDriver: Boolean): Unit = {
     streams.close()
     materializer.close()
-    // Always quit the driver to prevent browser leaks
-    driver.quit()
+    if (preserveDriver)
+      KeepAliveRegistry.register(driver, cfg.browser.browser.name, cfg.logger)
+    else
+      driver.quit()
     // Release the server handle (decrements ref count, may trigger cleanup)
     devServerHandle.foreach(handle => Try(handle.close()))
     shutdownExecutor(executor)

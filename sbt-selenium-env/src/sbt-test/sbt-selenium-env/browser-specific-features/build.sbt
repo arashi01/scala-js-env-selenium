@@ -1,11 +1,6 @@
 // Browser-Specific Features Integration Test
 // Consolidates: mobile-preset, page-load-strategy, proxy-config, timeouts
 // Tests: mobile emulation, page load strategies, proxy settings, timeout configs
-
-import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginImports.Selenium
-import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPlugin
-import org.scalajs.sbtplugin.ScalaJSPlugin
-import org.scalajs.sbtplugin.ScalaJSPlugin.autoImport._
 import org.scalajs.linker.interface.ModuleKind
 
 ThisBuild / scalaVersion := "2.13.16"
@@ -16,9 +11,7 @@ val verifyConfig = taskKey[Unit]("Verify browser-specific configuration")
 lazy val commonSettings = Seq(
   scalaJSUseMainModuleInitializer := false,
   scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
-  seleniumHeadless := true,
-  seleniumModuleKind := Selenium.ModuleKind.ESModule,
-  seleniumServer :=  Selenium.Server.Embedded(None),
+  Test / seleniumConfig := Selenium.SeleniumConfig.default,
   
   // JUnit configuration for Test scope
   libraryDependencies += "com.github.sbt" % "junit-interface" % "0.13.3" % Test,
@@ -44,9 +37,12 @@ lazy val root = (project in file("."))
 //   .settings(commonSettings)
 //   .settings(
 //     name := "mobile-test",
-//     seleniumBrowser := Selenium.Browser.Chrome,
-//     seleniumHeadless := false, // Mobile emulation requires non-headless mode
-//     seleniumMobileEmulationPreset := Some("iPhone 12 Pro"),
+//     Test / seleniumConfig := Selenium.SeleniumConfig.default
+//       .configureBrowser(
+//         _.withBrowser(Selenium.Browser.Chrome)
+//           .withHeadless(false) // Mobile emulation requires non-headless mode
+//           .withMobileEmulation(Some(Selenium.MobileDevice.Preset("iPhone 12 Pro")))
+//       ),
 //     verifyConfig := {
 //       val log = streams.value.log
 //       val config = (Test / jsEnv).value.asInstanceOf[org.scalajs.jsenv.selenium.SeleniumJSEnv].config
@@ -63,8 +59,10 @@ lazy val pageload = (project in file("pageload"))
   .settings(commonSettings)
   .settings(
     name := "pageload-test",
-    seleniumBrowser := Selenium.Browser.Chrome,
-    seleniumPageLoadStrategy := Selenium.PageLoadStrategy.Eager,
+    Test / seleniumConfig := {
+      Selenium.SeleniumConfig.default
+        .configureBrowser(_.withPageLoadStrategy(Selenium.PageLoadStrategy.Eager))
+    },
     verifyConfig := {
       val log = streams.value.log
       val config = (Test / jsEnv).value.asInstanceOf[org.scalajs.jsenv.selenium.SeleniumJSEnv].config
@@ -80,19 +78,17 @@ lazy val timeouts = (project in file("timeouts"))
   .settings(commonSettings)
   .settings(
     name := "timeouts-test",
-    seleniumBrowser := Selenium.Browser.Chrome,
-    seleniumTimeout := Selenium.TimeoutConfig(
-      script = 30,
-      page = 45,
-      implicitWait = Some(5)
-    ),
+    Test / seleniumConfig := {
+      Selenium.SeleniumConfig.default
+        .configureExecution(_.withTimeouts(Selenium.TimeoutConfig(script = 30, page = 45, implicitWait = Some(5))))
+    },
     verifyConfig := {
       val log = streams.value.log
       val config = (Test / jsEnv).value.asInstanceOf[org.scalajs.jsenv.selenium.SeleniumJSEnv].config
       // Just verify config loads successfully
       assert(config.browser.browser == Selenium.Browser.Chrome,
         s"Expected Chrome browser, got ${config.browser.browser}")
-      val timeoutConfig = config.timeoutConfig
+      val timeoutConfig = config.execution.timeouts
       assert(timeoutConfig.script == 30,
         s"Expected script timeout of 30 seconds, got ${timeoutConfig.script}")
       assert(timeoutConfig.page == 45,

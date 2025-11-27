@@ -1,7 +1,6 @@
 package org.scalajs.jsenv.selenium.plugin
 
 import java.io.File
-import java.util.logging.Level as JULLevel
 
 import org.scalajs.jsenv.selenium.*
 
@@ -14,61 +13,31 @@ object SeleniumJSEnvPluginInternal {
   /** Concurrency tag limiting Selenium task execution. */
   val SeleniumEnvTag: Tags.Tag = Tags.Tag("selenium-env")
 
-  /** Snapshot of all settings required to build a `SeleniumConfig`. */
-  final case class ConfigInputs(browser: Browser,
-                                headless: Boolean,
-                                driverProvider: DriverProvider,
-                                moduleKind: ModuleKind,
-                                moduleLoadingStrategy: ModuleLoadStrategy,
-                                serverConfig: Server,
-                                nodeModules: List[File],
-                                importMap: Map[String, String],
-                                pageLoadStrategy: PageLoadStrategy,
-                                proxy: Option[ProxyConfig],
-                                mobileEmulationPreset: Option[String],
-                                enableDevTools: Boolean,
-                                failOnJavaScriptErrors: Boolean,
-                                windowSize: Option[(Int, Int)],
-                                timeoutConfig: TimeoutConfig,
-                                httpLogLevel: JULLevel,
-                                seleniumLogLevel: JULLevel)
+  /** Auto-provisioned inputs derived from the sbt build structure. */
+  final case class AutoInputs(nodeModules: List[File], importMap: Map[String, String])
 
-  /** Build a `SeleniumConfig` from the provided inputs. */
-  def buildConfig(inputs: ConfigInputs, log: Logger): SeleniumConfig = {
-    val enableDevTools: Boolean =
-      if (inputs.enableDevTools && !supportsDevtools(inputs.browser)) {
-        log.warn(s"DevTools not supported for browser ${inputs.browser}, ignoring seleniumEnableDevTools")
-        false
-      } else inputs.enableDevTools
+  /** Merge the user-configured SeleniumConfig with sbt-provided knobs. */
+  def materializeConfig(baseConfig: SeleniumConfig, auto: AutoInputs, log: Logger): SeleniumConfig = {
+    val cfgWithLogger = baseConfig.withLogger(new SbtLoggerAdapter(log))
 
-    // Create SBT logger adapter for use by the core library
-    val jsLogger = new SbtLoggerAdapter(log)
+    val adjustedBrowser =
+      if (cfgWithLogger.browser.enableDevTools && !supportsDevtools(cfgWithLogger.browser.browser)) {
+        log.warn(s"DevTools not supported for browser ${cfgWithLogger.browser.browser}, disabling execution profile flag")
+        cfgWithLogger.browser.withEnableDevTools(false)
+      } else cfgWithLogger.browser
 
-    SeleniumConfig(
-      browser = BrowserConfig(
-        browser = inputs.browser,
-        headless = inputs.headless,
-        driverProvider = inputs.driverProvider,
-        windowSize = inputs.windowSize,
-        enableDevTools = enableDevTools,
-        pageLoadStrategy = inputs.pageLoadStrategy,
-        proxy = inputs.proxy,
-        mobileEmulation = inputs.mobileEmulationPreset.map(MobileDevice.Preset)
-      ),
-      moduleConfig = new ModuleConfig(
-        moduleKind = inputs.moduleKind,
-        moduleResolver = ModuleResolver(inputs.importMap),
-        nodeModulesPaths = inputs.nodeModules.map(_.toPath),
-        serverConfig = inputs.serverConfig
-      ),
-      timeoutConfig = inputs.timeoutConfig,
-      enableDevTools = enableDevTools,
-      failOnJavaScriptErrors = inputs.failOnJavaScriptErrors,
-      httpLogLevel = inputs.httpLogLevel,
-      seleniumLogLevel = inputs.seleniumLogLevel,
-      moduleLoadingStrategy = inputs.moduleLoadingStrategy,
-      logger = jsLogger
-    )
+    val moduleConfig0 = cfgWithLogger.runtime.module
+    val moduleWithNodeModules =
+      if (moduleConfig0.nodeModulesPaths.nonEmpty) moduleConfig0
+      else moduleConfig0.withNodeModulesPaths(auto.nodeModules.map(_.toPath))
+
+    val moduleWithResolver =
+      if (moduleWithNodeModules.moduleResolver.importMap.nonEmpty || auto.importMap.isEmpty) moduleWithNodeModules
+      else moduleWithNodeModules.withModuleResolver(ModuleResolver(auto.importMap))
+
+    cfgWithLogger
+      .withBrowser(adjustedBrowser)
+      .configureRuntime(_.withModule(moduleWithResolver))
   }
 
   private def supportsDevtools(browser: Browser): Boolean = browser match {

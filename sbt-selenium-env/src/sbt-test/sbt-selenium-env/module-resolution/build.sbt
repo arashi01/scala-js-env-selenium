@@ -2,10 +2,6 @@
 // Consolidates: es-module-imports, jscom-roundtrip, multi-project-node-modules
 // Tests: ES module imports with package.json, JSCom roundtrip, automatic multi-level node_modules resolution
 
-import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPlugin
-import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginImports.Selenium
-import org.scalajs.sbtplugin.ScalaJSPlugin
-import org.scalajs.sbtplugin.ScalaJSPlugin.autoImport._
 import org.scalajs.linker.interface.ModuleKind
 import org.scalajs.jsenv.{Input, RunConfig}
 import org.scalajs.jsenv.selenium.SeleniumConfig
@@ -34,10 +30,8 @@ lazy val exposeSeleniumConfigSettings = Seq(
 lazy val commonSettings = Seq(
   libraryDependencies += "com.github.sbt" % "junit-interface" % "0.13.3" % Test,
   scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
-  seleniumBrowser := Selenium.Browser.Chrome,
-  seleniumHeadless := true,
-  seleniumModuleKind := Selenium.ModuleKind.ESModule
-  // NOTE: seleniumNodeModules is NOT set - testing AUTOMATIC resolution!
+  Test / seleniumConfig := Selenium.SeleniumConfig.default
+  // NOTE: runtime.module.nodeModulesPaths not overridden to exercise automatic resolution!
 ) ++ exposeSeleniumConfigSettings
 
 // Root project aggregates all subprojects
@@ -89,7 +83,7 @@ lazy val esModules = (project in file("es-modules"))
       val projectModules = (baseDirectory.value / "node_modules").toPath.toAbsolutePath
       val rootModules = ((ThisBuild / baseDirectory).value / "node_modules").toPath.toAbsolutePath
       val expected = List(projectModules, rootModules)
-      val actual = config.moduleConfig.nodeModulesPaths.map(_.toAbsolutePath)
+      val actual = config.runtime.module.nodeModulesPaths.map(_.toAbsolutePath)
 
       assert(actual == expected,
         s"Expected node_modules search order ${expected.mkString(" -> ")} but found ${actual.mkString(" -> ")}")
@@ -120,17 +114,22 @@ lazy val jscom = (project in file("jscom"))
     libraryDependencies += "com.github.sbt" % "junit-interface" % "0.13.3" % Test,
     name := "jscom-test",
     scalaJSLinkerConfig ~= { _.withModuleKind(ModuleKind.NoModule) },
-    seleniumBrowser := Selenium.Browser.Chrome,
-    seleniumHeadless := true,
-    seleniumModuleKind := Selenium.ModuleKind.Script,
-    seleniumServer :=  Selenium.Server.Disabled // JSCom doesn't need dev server
+    Test / seleniumConfig := {
+      Selenium.SeleniumConfig.default
+        .configureRuntime(
+          _.configureModule(
+            _.withModuleKind(Selenium.ModuleKind.Script)
+              .withServerConfig(Selenium.Server.Disabled)
+          )
+        )
+    }
   )
   .settings(exposeSeleniumConfigSettings)
   .settings(
     verifyModuleResolution := {
       val log = streams.value.log
       val config = seleniumJSEnvConfig.value
-      assert(config.moduleConfig.serverConfig == org.scalajs.jsenv.selenium.Server.Disabled,
+      assert(config.runtime.module.serverConfig == org.scalajs.jsenv.selenium.Server.Disabled,
         "JSCom should use Server.Disabled")
       log.info("✓ JSCom config verified (no dev server)")
     },
@@ -168,7 +167,7 @@ lazy val multiLevelA = (project in file("multi-level/project-a"))
       val projectModules = (baseDirectory.value / "node_modules").toPath.toAbsolutePath
       val rootModules = ((ThisBuild / baseDirectory).value / "node_modules").toPath.toAbsolutePath
       val expected = List(projectModules, rootModules)
-      val actual = config.moduleConfig.nodeModulesPaths.map(_.toAbsolutePath)
+      val actual = config.runtime.module.nodeModulesPaths.map(_.toAbsolutePath)
 
       assert(actual == expected,
         s"Expected node_modules search order ${expected.mkString(" -> ")} but found ${actual.mkString(" -> ")}")
@@ -205,7 +204,7 @@ lazy val multiLevelB = (project in file("multi-level/project-b"))
       val config = seleniumJSEnvConfig.value
       val rootDir = (ThisBuild / baseDirectory).value
       val expected = List((rootDir / "node_modules").toPath.toAbsolutePath)
-      val actual = config.moduleConfig.nodeModulesPaths.map(_.toAbsolutePath)
+      val actual = config.runtime.module.nodeModulesPaths.map(_.toAbsolutePath)
 
       assert(actual == expected,
         s"Expected fallback search order ${expected.mkString(" -> ")} but found ${actual.mkString(" -> ")}")

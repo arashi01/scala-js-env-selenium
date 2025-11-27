@@ -4,40 +4,19 @@ name := "firefox-config-test"
 version := "0.1.0-SNAPSHOT"
 scalaVersion := "2.13.16"
 
-import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginInternal
-import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginInternal.ConfigInputs
-import org.scalajs.jsenv.selenium.SeleniumConfig
-
-val seleniumConfigInputs = taskKey[ConfigInputs]("Scripted helper to aggregate Selenium settings")
-seleniumConfigInputs := SeleniumJSEnvPluginInternal.ConfigInputs(
-  seleniumBrowser.value,
-  seleniumHeadless.value,
-  seleniumDriverProvider.value,
-  seleniumModuleKind.value,
-  seleniumModuleLoadStrategy.value,
-  seleniumServer.value,
-  seleniumNodeModules.value,
-  seleniumImportMap.value,
-  seleniumPageLoadStrategy.value,
-  seleniumProxy.value,
-  seleniumMobileEmulationPreset.value,
-  seleniumEnableDevTools.value,
-  seleniumFailOnJavaScriptErrors.value,
-  seleniumWindowSize.value,
-  seleniumTimeout.value
-)
-
 val seleniumJSEnvConfig = taskKey[SeleniumConfig]("Scripted helper that materializes the Selenium configuration")
 seleniumJSEnvConfig := {
-  val log = streams.value.log
-  val inputs = seleniumConfigInputs.value
-  SeleniumJSEnvPluginInternal.buildConfig(inputs, log)
+  (Test / jsEnv).value match {
+    case env: org.scalajs.jsenv.selenium.SeleniumJSEnv => env.config
+    case other => sys.error(s"Unexpected jsEnv: $other")
+  }
 }
 
-// Test Firefox configuration
-seleniumBrowser := Selenium.Browser.Firefox
-seleniumHeadless := false
-seleniumModuleKind := Selenium.ModuleKind.Script
+Test / seleniumConfig := {
+  Selenium.SeleniumConfig.default
+    .configureBrowser(_.withBrowser(Selenium.Browser.Firefox).withHeadless(false))
+    .configureRuntime(_.configureModule(_.withModuleKind(Selenium.ModuleKind.Script)))
+}
 
 // Custom task to verify Firefox configuration
 val verifyFirefoxConfig = taskKey[Unit]("Verify Firefox configuration")
@@ -52,8 +31,8 @@ verifyFirefoxConfig := {
     s"Expected headless=false, got ${config.browser.headless}")
   
   // Verify module configuration
-  assert(config.moduleConfig.moduleKind == Selenium.ModuleKind.Script,
-    s"Expected Script, got ${config.moduleConfig.moduleKind}")
+  assert(config.runtime.module.moduleKind == Selenium.ModuleKind.Script,
+    s"Expected Script, got ${config.runtime.module.moduleKind}")
     
     
   log.info("✓ Firefox configuration verification passed")

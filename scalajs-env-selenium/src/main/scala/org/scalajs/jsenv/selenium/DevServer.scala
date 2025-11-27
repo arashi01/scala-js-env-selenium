@@ -77,7 +77,10 @@ private[selenium] final class DevServer private(outputPath: Path,
           .setHandler(handler)
           .build()
 
-        val shutdownHook: Thread = new Thread(() => Try(close()), "selenium-devserver-shutdown")
+        val shutdownHook: Thread = new Thread(
+          () => Try(close()): Unit,
+          "selenium-devserver-shutdown"
+        )
 
         try {
           undertow.start()

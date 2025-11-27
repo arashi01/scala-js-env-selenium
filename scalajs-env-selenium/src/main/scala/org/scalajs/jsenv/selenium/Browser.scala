@@ -21,7 +21,7 @@ sealed abstract class Browser(val name: String) extends Product with Serializabl
    * @param logger Logger for diagnostic messages during driver creation
    * @return Configured WebDriver instance
    */
-  def createDriver(config: BrowserConfig, logger: JSLogger): WebDriver
+  def createDriver(config: BrowserProfile, logger: JSLogger): WebDriver
 }
 
 object Browser {
@@ -29,7 +29,7 @@ object Browser {
   // ========== Helper Methods for WebDriver Configuration ==========
   
   /** Extracts binary path from driver configuration if using custom driver. */
-  private def binaryFromDriver(config: BrowserConfig): Option[Path] =
+  private def binaryFromDriver(config: BrowserProfile): Option[Path] =
     config.driverProvider match {
       case DriverProvider.Custom(_, binary) => binary
       case _ => None
@@ -71,7 +71,7 @@ object Browser {
   }
 
   /** Configures driver executable path from configuration. */
-  private def configureDriverExecutable(propertyKey: String, config: BrowserConfig, logger: JSLogger): Unit = {
+  private def configureDriverExecutable(propertyKey: String, config: BrowserProfile, logger: JSLogger): Unit = {
     config.driverProvider match {
       case DriverProvider.Custom(driverPath, _) =>
         System.setProperty(propertyKey, driverPath.toString)
@@ -83,7 +83,7 @@ object Browser {
   }
 
   /** Sets DevTools capability on options (best-effort). */
-  private def setDevToolsCapability(options: MutableCapabilities, config: BrowserConfig, logger: JSLogger): Unit = {
+  private def setDevToolsCapability(options: MutableCapabilities, config: BrowserProfile, logger: JSLogger): Unit = {
     if (config.enableDevTools) {
       Try(options.setCapability("se:cdp", true)).recover {
         case ex =>
@@ -113,7 +113,7 @@ object Browser {
   // ========== Chromium-Specific Configuration Methods ==========
 
   // Unified configuration for Chromium-based browsers (Chrome and Edge share the same base class)
-  private def configureChromiumOptions(options: ChromiumOptions[_], config: BrowserConfig, logger: JSLogger): Unit = {
+  private def configureChromiumOptions(options: ChromiumOptions[_], config: BrowserProfile, logger: JSLogger): Unit = {
     if (config.headless) {
       logger.debug("Configuring Chromium browser in headless mode")
       options.addArguments("--headless=new")
@@ -166,7 +166,7 @@ object Browser {
   // ========== Browser Implementations ==========
 
   case object Chrome extends Browser("chrome") {
-    def createDriver(config: BrowserConfig, logger: JSLogger): WebDriver = {
+    def createDriver(config: BrowserProfile, logger: JSLogger): WebDriver = {
       logger.debug("Initialising Chrome WebDriver")
       
       val options = new ChromeOptions()
@@ -190,7 +190,7 @@ object Browser {
   }
 
   case object Firefox extends Browser("firefox") {
-    def createDriver(config: BrowserConfig, logger: JSLogger): WebDriver = {
+    def createDriver(config: BrowserProfile, logger: JSLogger): WebDriver = {
       logger.debug("Initialising Firefox WebDriver")
       
       val options = new FirefoxOptions()
@@ -249,7 +249,7 @@ object Browser {
   }
 
   case object Edge extends Browser("edge") {
-    def createDriver(config: BrowserConfig, logger: JSLogger): WebDriver = {
+    def createDriver(config: BrowserProfile, logger: JSLogger): WebDriver = {
       logger.debug("Initialising Edge WebDriver")
       
       val options = new EdgeOptions()
@@ -273,7 +273,7 @@ object Browser {
   }
 
   case object Safari extends Browser("safari") {
-    def createDriver(config: BrowserConfig, logger: JSLogger): WebDriver = {
+    def createDriver(config: BrowserProfile, logger: JSLogger): WebDriver = {
       logger.debug("Initialising Safari WebDriver")
       
       val options = new SafariOptions()
@@ -288,7 +288,7 @@ object Browser {
   }
 
   final case class Remote(url: java.net.URL) extends Browser("remote") {
-    def createDriver(config: BrowserConfig, logger: JSLogger): WebDriver = {
+    def createDriver(config: BrowserProfile, logger: JSLogger): WebDriver = {
       logger.debug(s"Initialising Remote WebDriver at: $url")
       
       // Infer target browser name from capabilities.environment("browserName") with sensible default
@@ -310,7 +310,7 @@ object Browser {
       new RemoteWebDriver(url, options)
     }
 
-    private def createRemoteOptions(browserName: String, config: BrowserConfig, logger: JSLogger): MutableCapabilities = {
+    private def createRemoteOptions(browserName: String, config: BrowserProfile, logger: JSLogger): MutableCapabilities = {
       logger.debug(s"Creating remote options for browser: $browserName")
       browserName match {
         case "firefox" =>
@@ -328,7 +328,7 @@ object Browser {
       }
     }
 
-    private def createFirefoxOptions(config: BrowserConfig, logger: JSLogger): FirefoxOptions = {
+    private def createFirefoxOptions(config: BrowserProfile, logger: JSLogger): FirefoxOptions = {
       val options = new FirefoxOptions()
       if (config.headless) {
         logger.debug("Configuring remote Firefox in headless mode")
@@ -345,13 +345,13 @@ object Browser {
       options
     }
 
-    private def createEdgeOptions(config: BrowserConfig, logger: JSLogger): EdgeOptions = {
+    private def createEdgeOptions(config: BrowserProfile, logger: JSLogger): EdgeOptions = {
       val options = new EdgeOptions()
       configureChromiumOptions(options, config, logger)
       options
     }
 
-    private def createSafariOptions(config: BrowserConfig, logger: JSLogger): SafariOptions = {
+    private def createSafariOptions(config: BrowserProfile, logger: JSLogger): SafariOptions = {
       val options = new SafariOptions()
       logger.debug(s"Configuring remote Safari: acceptInsecureCerts=${config.acceptInsecureCerts}, " +
         s"pageLoadStrategy=${config.pageLoadStrategy}")
@@ -360,7 +360,7 @@ object Browser {
       options
     }
 
-    private def createChromeOptions(config: BrowserConfig, logger: JSLogger): ChromeOptions = {
+    private def createChromeOptions(config: BrowserProfile, logger: JSLogger): ChromeOptions = {
       val options = new ChromeOptions()
       configureChromiumOptions(options, config, logger)
       options

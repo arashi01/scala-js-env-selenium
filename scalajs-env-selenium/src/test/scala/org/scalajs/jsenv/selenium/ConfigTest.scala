@@ -9,8 +9,8 @@ import org.junit.Test
 class ConfigTest {
 
   @Test
-  def testBrowserConfigDefaults(): Unit = {
-    val config = BrowserConfig(browser = Browser.Chrome)
+  def testBrowserProfileDefaults(): Unit = {
+    val config = BrowserProfile(browser = Browser.Chrome)
     
     assertFalse("Default headless should be false", config.headless)
     assertEquals("Default capabilities should be empty", BrowserCapabilities(), config.capabilities)
@@ -23,23 +23,24 @@ class ConfigTest {
   }
 
   @Test
-  def testBrowserConfigCustomization(): Unit = {
-    val config = BrowserConfig(
-      browser = Browser.Firefox,
-      headless = true,
-      capabilities = BrowserCapabilities(
-        arguments = Seq("--disable-web-security"),
-        preferences = Map("dom.disable_beforeunload" -> "true"),
-        extensions = Seq(Paths.get("extension1.crx"))
-      ),
-      windowSize = Some((1920, 1080)),
-      acceptInsecureCerts = true,
-      pageLoadStrategy = PageLoadStrategy.None,
-      driverProvider = DriverProvider.Custom(
-        Paths.get("/tmp/custom-driver"),
-        Some(Paths.get("/opt/custom-browser"))
+  def testBrowserProfileCustomization(): Unit = {
+    val capabilities = BrowserCapabilities()
+      .withArguments(Seq("--disable-web-security"))
+      .withPreferences(Map("dom.disable_beforeunload" -> "true"))
+      .withExtensions(Seq(Paths.get("extension1.crx")))
+
+    val config = BrowserProfile(Browser.Firefox)
+      .withHeadless(true)
+      .withCapabilities(capabilities)
+      .withWindowSize(Some((1920, 1080)))
+      .withAcceptInsecureCerts(true)
+      .withPageLoadStrategy(PageLoadStrategy.None)
+      .withDriverProvider(
+        DriverProvider.Custom(
+          driverPath = Paths.get("/tmp/custom-driver"),
+          browserBinary = Some(Paths.get("/opt/custom-browser"))
+        )
       )
-    )
     
     assertEquals("Browser should be Firefox", Browser.Firefox, config.browser)
     assertTrue("Headless should be true", config.headless)
@@ -91,48 +92,44 @@ class ConfigTest {
 
   @Test
   def testSeleniumConfigComposition(): Unit = {
-    val browserConfig = BrowserConfig(
-      browser = Browser.Chrome,
-      headless = true
-    )
+    val browserConfig = BrowserProfile(Browser.Chrome).withHeadless(true)
     
-    val moduleConfig = ModuleConfig(
-      moduleKind = ModuleKind.ESModule,
-      serverConfig = Server.Embedded(None)
-    )
+    val moduleConfig = ModuleConfig(ModuleKind.ESModule)
+      .withServerConfig(Server.Embedded(None))
     
     val timeoutConfig = TimeoutConfig(
       script = 10,
       page = 20,
+      implicitWait = None,
       moduleLoadWait = 45
     )
-    
-    val config = SeleniumConfig(
-      browser = browserConfig,
-      moduleConfig = moduleConfig,
-      timeoutConfig = timeoutConfig,
-      enableDevTools = true,
-      failOnJavaScriptErrors = false,
-      httpLogLevel = JULLevel.FINE,
-      seleniumLogLevel = JULLevel.INFO,
-      minLogLevel = org.scalajs.logging.Level.Debug,
-      environmentVariables = Map("NODE_ENV" -> "test"),
-      initScript = Some("console.log('init');"),
-      moduleLoadingStrategy = ModuleLoadStrategy.Manual,
-      logger = NoOpLogger
-    )
-    
-    assertEquals("Browser config should match", browserConfig, config.browser)
-    assertEquals("Module config should match", moduleConfig, config.moduleConfig)
-    assertEquals("Timeout config should match", timeoutConfig, config.timeoutConfig)
-    assertTrue("Enable DevTools should be true", config.enableDevTools)
-    assertFalse("Fail on JS errors should be false", config.failOnJavaScriptErrors)
-    assertEquals("HTTP log level should match", JULLevel.FINE, config.httpLogLevel)
-    assertEquals("Selenium log level should match", JULLevel.INFO, config.seleniumLogLevel)
-    assertEquals("Min log level should match", org.scalajs.logging.Level.Debug, config.minLogLevel)
-    assertEquals("Environment variables should match", Map("NODE_ENV" -> "test"), config.environmentVariables)
-    assertEquals("Init script should match", Some("console.log('init');"), config.initScript)
-    assertEquals("Module loading strategy should match", ModuleLoadStrategy.Manual, config.moduleLoadingStrategy)
+    val runtimeProfile = RuntimeProfile(moduleConfig)
+      .withEnvironmentVariables(Map("NODE_ENV" -> "test"))
+      .withInitScript(Some("console.log('init');"))
+
+    val executionProfile = ExecutionProfile(timeoutConfig)
+      .withModuleLoading(ModuleLoadStrategy.Manual)
+      .withFailOnJavaScriptErrors(false)
+      .withHttpLogLevel(JULLevel.FINE)
+      .withSeleniumLogLevel(JULLevel.INFO)
+      .withMinLogLevel(org.scalajs.logging.Level.Debug)
+
+    val config = SeleniumConfig(browserConfig, runtimeProfile, executionProfile)
+      .configureBrowser(_.withEnableDevTools(true))
+      .withLogger(NoOpLogger)
+
+    assertEquals("Browser should be Chrome", Browser.Chrome, config.browser.browser)
+    assertTrue("Browser should be headless", config.browser.headless)
+    assertTrue("Enable DevTools should be true", config.browser.enableDevTools)
+    assertEquals("Module config should match", moduleConfig, config.runtime.module)
+    assertEquals("Timeout config should match", timeoutConfig, config.execution.timeouts)
+    assertEquals("Environment variables should match", Map("NODE_ENV" -> "test"), config.runtime.environmentVariables)
+    assertEquals("Init script should match", Some("console.log('init');"), config.runtime.initScript)
+    assertEquals("Module loading strategy should match", ModuleLoadStrategy.Manual, config.execution.moduleLoading)
+    assertFalse("Fail on JS errors should be false", config.execution.failOnJavaScriptErrors)
+    assertEquals("HTTP log level should match", JULLevel.FINE, config.execution.httpLogLevel)
+    assertEquals("Selenium log level should match", JULLevel.INFO, config.execution.seleniumLogLevel)
+    assertEquals("Min log level should match", org.scalajs.logging.Level.Debug, config.execution.minLogLevel)
     assertEquals("Logger should match", NoOpLogger, config.logger)
   }
 

@@ -48,6 +48,7 @@ val `sbt-selenium-env`: Project =
   project
     .enablePlugins(SbtPlugin)
     .dependsOn(`scalajs-env-selenium` % "compile->compile;test->test")
+    .settings(crossScalaVersions ~= (_.filter(_.startsWith("2.12."))))
     .settings(compileSettings)
     .settings(testSettings)
     .settings(scriptedTestSettings)

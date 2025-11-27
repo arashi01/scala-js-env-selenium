@@ -14,22 +14,22 @@ import org.junit.Test
 
 class SeleniumJSEnvIntegrationTest {
 
+  private def headlessBrowser(browser: Browser): BrowserProfile =
+    BrowserProfile(browser).withHeadless(true)
+
+  private def scriptModule: ModuleConfig =
+    ModuleConfig(ModuleKind.Script).withServerConfig(Server.Disabled)
+
+  private def buildConfig(browser: BrowserProfile, module: ModuleConfig, timeouts: TimeoutConfig): SeleniumConfig =
+    SeleniumConfig(browser, RuntimeProfile(module), ExecutionProfile(timeouts))
+
   @Test
   def testBasicScriptExecution(): Unit = {
-    val config = SeleniumConfig(
-      browser = BrowserConfig(
-        browser = Browser.Chrome,
-        headless = true
-      ),
-      moduleConfig = ModuleConfig(
-        moduleKind = ModuleKind.Script,
-        serverConfig = Server.Disabled
-      ),
-      timeoutConfig = TimeoutConfig(
-        script = 10,
-        page = 10
-      )
-    )
+    val browserConfig = headlessBrowser(Browser.Chrome)
+    val moduleConfig = scriptModule
+    val timeoutConfig = TimeoutConfig(script = 10, page = 10)
+
+    val config = buildConfig(browserConfig, moduleConfig, timeoutConfig)
 
     val tempDir = Files.createTempDirectory("selenium-integration-test")
     try {
@@ -86,21 +86,13 @@ class SeleniumJSEnvIntegrationTest {
           |console.log('Add result:', add(5, 3));
           |throw new Error('ESM test completed');""".stripMargin.getBytes(StandardCharsets.UTF_8))
 
-      val config = SeleniumConfig(
-        browser = BrowserConfig(
-          browser = Browser.Chrome,
-          headless = true
-        ),
-        moduleConfig = ModuleConfig(
-          moduleKind = ModuleKind.ESModule,
-          nodeModulesPaths = List(nodeModules),
-          serverConfig = Server.Embedded(None)
-        ),
-        timeoutConfig = TimeoutConfig(
-          script = 15,
-          page = 15
-        )
-      )
+      val browserConfig = headlessBrowser(Browser.Chrome)
+      val moduleConfig = ModuleConfig(ModuleKind.ESModule)
+        .withNodeModulesPaths(List(nodeModules))
+        .withServerConfig(Server.Embedded(None))
+      val timeoutConfig = TimeoutConfig(script = 15, page = 15)
+
+      val config = buildConfig(browserConfig, moduleConfig, timeoutConfig)
 
       val env = new SeleniumJSEnv(config)
       val input = Seq(Input.ESModule(testFile))
@@ -136,19 +128,10 @@ class SeleniumJSEnvIntegrationTest {
           |throw new Error('Browser test completed');""".stripMargin.getBytes(StandardCharsets.UTF_8))
 
       browsers.foreach { case (browser, name) =>
-        val config = SeleniumConfig(
-          browser = BrowserConfig(
-            browser = browser,
-            headless = true
-          ),
-          moduleConfig = ModuleConfig(
-            moduleKind = ModuleKind.Script,
-            serverConfig = Server.Disabled
-          ),
-          timeoutConfig = TimeoutConfig(
-            script = 10,
-            page = 10
-          )
+        val config = buildConfig(
+          headlessBrowser(browser),
+          scriptModule,
+          TimeoutConfig(script = 10, page = 10)
         )
 
         Try {
@@ -177,23 +160,17 @@ class SeleniumJSEnvIntegrationTest {
 
   @Test
   def testBrowserCapabilities(): Unit = {
-    val config = SeleniumConfig(
-      browser = BrowserConfig(
-        browser = Browser.Chrome,
-        headless = true,
-        capabilities = BrowserCapabilities(
-          arguments = Seq("--disable-web-security", "--no-sandbox")
-        ),
-        windowSize = Some((1024, 768))
-      ),
-      moduleConfig = ModuleConfig(
-        moduleKind = ModuleKind.Script,
-        serverConfig = Server.Disabled
-      ),
-      timeoutConfig = TimeoutConfig(
-        script = 10,
-        page = 10
-      )
+    val browserCapabilities = BrowserCapabilities()
+      .withArguments(Seq("--disable-web-security", "--no-sandbox"))
+
+    val browserConfig = headlessBrowser(Browser.Chrome)
+      .withCapabilities(browserCapabilities)
+      .withWindowSize(Some((1024, 768)))
+
+    val config = buildConfig(
+      browserConfig,
+      scriptModule,
+      TimeoutConfig(script = 10, page = 10)
     )
 
     val tempDir = Files.createTempDirectory("selenium-capabilities-test")
@@ -248,20 +225,15 @@ class SeleniumJSEnvIntegrationTest {
           |console.log('Custom result:', customFunc());
           |throw new Error('Custom import map test completed');""".stripMargin.getBytes(StandardCharsets.UTF_8))
 
-      val config = SeleniumConfig(
-        browser = BrowserConfig(
-          browser = Browser.Chrome,
-          headless = true
-        ),
-        moduleConfig = ModuleConfig(
-          moduleKind = ModuleKind.ESModule,
-          moduleResolver = ModuleResolver(Map("custom-util" -> "./util.js")),
-          serverConfig = Server.Embedded(None)
-        ),
-        timeoutConfig = TimeoutConfig(
-          script = 15,
-          page = 15
-        )
+      val browserConfig = headlessBrowser(Browser.Chrome)
+      val moduleConfig = ModuleConfig(ModuleKind.ESModule)
+        .withModuleResolver(ModuleResolver(Map("custom-util" -> "./util.js")))
+        .withServerConfig(Server.Embedded(None))
+
+      val config = buildConfig(
+        browserConfig,
+        moduleConfig,
+        TimeoutConfig(script = 15, page = 15)
       )
 
       Try {
@@ -288,26 +260,17 @@ class SeleniumJSEnvIntegrationTest {
   @Test  
   def testConfigurationValidation(): Unit = {
     // Test that invalid configurations are handled gracefully
-    val timeoutConfig = TimeoutConfig(
-      script = 1,  // Very short timeout
-      page = 1
-    )
+    val timeoutConfig = TimeoutConfig(script = 1, page = 1)
 
-    val config = SeleniumConfig(
-      browser = BrowserConfig(
-        browser = Browser.Chrome,
-        headless = true
-      ),
-      moduleConfig = ModuleConfig(
-        moduleKind = ModuleKind.Script,
-        serverConfig = Server.Disabled
-      ),
-      timeoutConfig = timeoutConfig
+    val config = buildConfig(
+      headlessBrowser(Browser.Chrome),
+      scriptModule,
+      timeoutConfig
     )
 
     // Verify config is created correctly
-    assertEquals("Script timeout should be 1 second", 1, config.timeoutConfig.script)
-    assertEquals("Page timeout should be 1 second", 1, config.timeoutConfig.page)
-    assertEquals("Min log level should be Info by default", org.scalajs.logging.Level.Info, config.minLogLevel)
+    assertEquals("Script timeout should be 1 second", 1, config.execution.timeouts.script)
+    assertEquals("Page timeout should be 1 second", 1, config.execution.timeouts.page)
+    assertEquals("Min log level should be Info by default", org.scalajs.logging.Level.Info, config.execution.minLogLevel)
   }
 }

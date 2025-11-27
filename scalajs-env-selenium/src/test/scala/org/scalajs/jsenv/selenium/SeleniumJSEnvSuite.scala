@@ -45,24 +45,24 @@ object SeleniumJSEnvSuite {
     val scriptTimeout = math.max(1, math.ceil(scriptTimeoutDuration.toMillis / 1000.0).toInt)
     val pageTimeout = math.max(1, math.ceil(pageTimeoutDuration.toMillis / 1000.0).toInt)
 
-    // Build configuration
-    val config = SeleniumConfig(
-      browser = BrowserConfig(
-        browser = browser,
-        headless = true,
-        capabilities = BrowserCapabilities(
-          arguments = Seq("--no-sandbox", "--disable-dev-shm-usage"))
+    val browserConfig = BrowserProfile(browser)
+      .withHeadless(true)
+      .withCapabilities(
+        BrowserCapabilities()
+          .withArguments(Seq("--no-sandbox", "--disable-dev-shm-usage"))
+      )
 
-      ),
-      moduleConfig = ModuleConfig(
-        moduleKind = ModuleKind.ESModule, // Default to ESModule for proper module support
-        serverConfig = Server.Disabled // Keep simple for tests
-      ),
-      timeoutConfig = TimeoutConfig(
-        script = scriptTimeout,
-        page = pageTimeout
-      ),
-      minLogLevel = org.scalajs.logging.Level.Warn
+    val moduleConfig = ModuleConfig(ModuleKind.ESModule)
+      .withServerConfig(Server.Disabled)
+
+    // Build configuration
+    val executionProfile = ExecutionProfile(TimeoutConfig(scriptTimeout, pageTimeout))
+      .withMinLogLevel(org.scalajs.logging.Level.Warn)
+
+    val config = SeleniumConfig(
+      browserConfig,
+      RuntimeProfile(moduleConfig),
+      executionProfile
     )
 
     SeleniumJSEnv(config)

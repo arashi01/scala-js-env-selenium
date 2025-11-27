@@ -4,8 +4,6 @@
 // Tests: default configs, custom configs, Scala.js execution, 
 //        concurrent runs, dynamic config changes, RunConfig env vars
 
-import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginImports.Selenium
-
 enablePlugins(ScalaJSPlugin, SeleniumJSEnvPlugin)
 
 name := "core-selenium-integration"
@@ -18,11 +16,7 @@ lazy val root = (project in file("."))
   .settings(
     // Root project settings
     publish / skip := true,
-    // Root also needs Selenium plugin for verification tasks
-    seleniumBrowser := Selenium.Browser.Chrome,
-    seleniumHeadless := true,
-    seleniumModuleKind := Selenium.ModuleKind.ESModule,
-    seleniumServer :=  Selenium.Server.Embedded(None)
+    Test / seleniumConfig := Selenium.SeleniumConfig.default
   )
   .settings(configHelperSettings)
   .enablePlugins(ScalaJSPlugin, SeleniumJSEnvPlugin)
@@ -34,12 +28,7 @@ lazy val basic = (project in file("basic"))
     scalaVersion := "2.13.16",
     scalaJSUseMainModuleInitializer := true,
     libraryDependencies += "com.github.sbt" % "junit-interface" % "0.13.3" % Test,
-    // Test default configuration values
-    seleniumBrowser := Selenium.Browser.Chrome,
-    seleniumHeadless := true,
-    seleniumModuleKind := Selenium.ModuleKind.ESModule,
-    // Default server config (embedded with no specific port)
-    seleniumServer :=  Selenium.Server.Embedded(None)
+    Test / seleniumConfig := Selenium.SeleniumConfig.default
   )
   .settings(configHelperSettings)
 
@@ -50,10 +39,7 @@ lazy val concurrent = (project in file("concurrent"))
     scalaVersion := "2.13.16",
     scalaJSUseMainModuleInitializer := true,
     libraryDependencies += "com.github.sbt" % "junit-interface" % "0.13.3" % Test,
-    // Test concurrent execution with embedded server
-    seleniumBrowser := Selenium.Browser.Chrome,
-    seleniumHeadless := true,
-    seleniumServer :=  Selenium.Server.Embedded(None)
+    Test / seleniumConfig := Selenium.SeleniumConfig.default
   )
   .settings(configHelperSettings)
 
@@ -64,16 +50,11 @@ lazy val customConfig = (project in file("custom-config"))
     scalaVersion := "2.13.16",
     scalaJSUseMainModuleInitializer := true,
     libraryDependencies += "com.github.sbt" % "junit-interface" % "0.13.3" % Test,
-    // Test custom configuration with specific port and timeouts
-    seleniumBrowser := Selenium.Browser.Chrome,
-    seleniumHeadless := true,
-    seleniumModuleKind := Selenium.ModuleKind.ESModule,
-    seleniumServer :=  Selenium.Server.Embedded(Some(8080)),
-    seleniumTimeout := Selenium.TimeoutConfig(
-      script = 10,
-      page = 20,
-      implicitWait = Some(5)
-    )
+    Test / seleniumConfig := {
+      Selenium.SeleniumConfig.default
+        .configureRuntime(_.configureModule(_.withServerConfig(Selenium.Server.Embedded(Some(8080)))))
+        .configureExecution(_.withTimeouts(Selenium.TimeoutConfig(script = 10, page = 20, implicitWait = Some(5))))
+    }
   )
   .settings(configHelperSettings)
 
@@ -103,10 +84,10 @@ verifyDefaults := {
     s"Default browser should be Chrome, got ${config.browser.browser}")
   assert(config.browser.headless == true,
     s"Default headless should be true, got ${config.browser.headless}")
-  assert(config.moduleConfig.moduleKind == Selenium.ModuleKind.ESModule,
-    s"Default moduleKind should be ESModule, got ${config.moduleConfig.moduleKind}")
-  assert(config.moduleConfig.serverConfig ==  Selenium.Server.Embedded(None),
-    s"Default serverConfig should be Embedded(None), got ${config.moduleConfig.serverConfig}")
+  assert(config.runtime.module.moduleKind == Selenium.ModuleKind.ESModule,
+    s"Default moduleKind should be ESModule, got ${config.runtime.module.moduleKind}")
+  assert(config.runtime.module.serverConfig ==  Selenium.Server.Embedded(None),
+    s"Default serverConfig should be Embedded(None), got ${config.runtime.module.serverConfig}")
   assert(config.browser.driverProvider == Selenium.DriverProvider.SeleniumManager,
     s"Default driverProvider should be SeleniumManager, got ${config.browser.driverProvider}")
   
@@ -119,8 +100,8 @@ verifyCustomConfig := {
   val config = (customConfig / seleniumJSEnvConfig).value
   val log = streams.value.log
   
-  assert(config.moduleConfig.serverConfig ==  Selenium.Server.Embedded(Some(8080)),
-    s"Custom serverConfig should be Embedded(Some(8080)), got ${config.moduleConfig.serverConfig}")
+  assert(config.runtime.module.serverConfig ==  Selenium.Server.Embedded(Some(8080)),
+    s"Custom serverConfig should be Embedded(Some(8080)), got ${config.runtime.module.serverConfig}")
   
   log.info("✓ Custom configuration values verified")
 }
@@ -137,9 +118,9 @@ verifyConfigStability := {
     "Browser config should be stable across evaluations")
   assert(config1.browser.headless == config2.browser.headless,
     "Headless setting should be stable across evaluations")
-  assert(config1.moduleConfig.serverConfig == config2.moduleConfig.serverConfig,
+  assert(config1.runtime.module.serverConfig == config2.runtime.module.serverConfig,
     "Server config should be stable across evaluations")
-  assert(config1.moduleConfig.moduleKind == config2.moduleConfig.moduleKind,
+  assert(config1.runtime.module.moduleKind == config2.runtime.module.moduleKind,
     "Module kind should be stable across evaluations")
   
   log.info("✓ Configuration stability verified")
@@ -154,8 +135,8 @@ testConfigChange := {
   // Verify current configuration is built correctly
   assert(config.browser.browser == Selenium.Browser.Chrome,
     s"Expected Chrome browser, got ${config.browser.browser}")
-  assert(config.moduleConfig.serverConfig == Selenium.Server.Embedded(None),
-    s"Expected Embedded(None) server, got ${config.moduleConfig.serverConfig}")
+  assert(config.runtime.module.serverConfig == Selenium.Server.Embedded(None),
+    s"Expected Embedded(None) server, got ${config.runtime.module.serverConfig}")
   
   log.info("✓ Config change detection ready - sbt will auto-detect changes on reload")
 }

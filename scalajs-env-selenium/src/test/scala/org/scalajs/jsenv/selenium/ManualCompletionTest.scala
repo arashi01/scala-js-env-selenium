@@ -20,67 +20,53 @@ class ManualCompletionTest {
   @Test
   def testDefaultConfiguration(): Unit = {
 
-    val config = SeleniumConfig(
-      browser = BrowserConfig(Browser.Chrome),
-      moduleConfig = ModuleConfig(ModuleKind.ESModule),
-  timeoutConfig = TimeoutConfig(script = 30, page = 30)
+    val config = sampleConfig
+
+    assertEquals(
+      "Default strategy should be Auto",
+      ModuleLoadStrategy.Auto,
+      config.execution.moduleLoading
     )
-    
-    assertEquals("Default strategy should be Auto", 
-      ModuleLoadStrategy.Auto, 
-      config.moduleLoadingStrategy)
   }
 
   @Test
   def testCustomStrategyConfiguration(): Unit = {
-    val config = SeleniumConfig(
-      browser = BrowserConfig(Browser.Chrome),
-      moduleConfig = ModuleConfig(ModuleKind.ESModule),
-      timeoutConfig = TimeoutConfig(script = 30, page = 30),
-      moduleLoadingStrategy = ModuleLoadStrategy.Manual
+    val config = sampleConfig.configureExecution(_.withModuleLoading(ModuleLoadStrategy.Manual))
+
+    assertEquals(
+      "Strategy should be Manual",
+      ModuleLoadStrategy.Manual,
+      config.execution.moduleLoading
     )
-    
-    assertEquals("Strategy should be Manual", 
-      ModuleLoadStrategy.Manual, 
-      config.moduleLoadingStrategy)
   }
 
   @Test
   def testWaitForLoadConfiguration(): Unit = {
-    val defaultTimeouts = TimeoutConfig(script = 30, page = 30)
+    val defaultConfig = sampleConfig.configureExecution(_.withModuleLoading(ModuleLoadStrategy.WaitForLoad))
 
-    val defaultConfig = SeleniumConfig(
-      browser = BrowserConfig(Browser.Chrome),
-      moduleConfig = ModuleConfig(ModuleKind.ESModule),
-      timeoutConfig = defaultTimeouts,
-      moduleLoadingStrategy = ModuleLoadStrategy.WaitForLoad
-    )
+    assertEquals("Strategy should be WaitForLoad", ModuleLoadStrategy.WaitForLoad, defaultConfig.execution.moduleLoading)
+    assertEquals("Default module load timeout should be 30 seconds", 30, defaultConfig.execution.timeouts.moduleLoadWait)
 
-    assertEquals("Strategy should be WaitForLoad", ModuleLoadStrategy.WaitForLoad, defaultConfig.moduleLoadingStrategy)
-    assertEquals("Default module load timeout should be 30 seconds", 30, defaultConfig.timeoutConfig.moduleLoadWait)
+    val customConfig = sampleConfig.configureExecution { exec =>
+      exec
+        .withModuleLoading(ModuleLoadStrategy.WaitForLoad)
+        .configureTimeouts(_.withModuleLoadWait(60))
+    }
 
-    // Test with custom timeout
-    val customConfig = SeleniumConfig(
-      browser = BrowserConfig(Browser.Chrome),
-      moduleConfig = ModuleConfig(ModuleKind.ESModule),
-      timeoutConfig = defaultTimeouts.copy(moduleLoadWait = 60),
-      moduleLoadingStrategy = ModuleLoadStrategy.WaitForLoad
-    )
-
-    assertEquals("Strategy should be WaitForLoad", ModuleLoadStrategy.WaitForLoad, customConfig.moduleLoadingStrategy)
-    assertEquals("Custom module load timeout should be 60 seconds", 60, customConfig.timeoutConfig.moduleLoadWait)
+    assertEquals("Strategy should be WaitForLoad", ModuleLoadStrategy.WaitForLoad, customConfig.execution.moduleLoading)
+    assertEquals("Custom module load timeout should be 60 seconds", 60, customConfig.execution.timeouts.moduleLoadWait)
   }
   
   @Test(expected = classOf[IllegalArgumentException])
   def testWaitForLoadRejectsInvalidTimeout(): Unit = {
     // Should throw IllegalArgumentException for non-positive timeout
-    TimeoutConfig(script = 30, page = 30, moduleLoadWait = 0)
+    TimeoutConfig(script = 30, page = 30, implicitWait = None, moduleLoadWait = 0)
   }
   
   @Test(expected = classOf[IllegalArgumentException])
   def testWaitForLoadRejectsNegativeTimeout(): Unit = {
     // Should throw IllegalArgumentException for negative timeout
-    TimeoutConfig(script = 30, page = 30, moduleLoadWait = -5)
+    TimeoutConfig(script = 30, page = 30, implicitWait = None, moduleLoadWait = -5)
   }
 
   @Test
@@ -155,7 +141,7 @@ class ManualCompletionTest {
   @Test
   def testWaitForLoadTimeoutErrorGeneration(): Unit = {
     // Generate a setup file with a very short timeout
-  val setupFile = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.WaitForLoad, TimeoutConfig(script = 30, page = 30, moduleLoadWait = 2))
+  val setupFile = JSSetup.setupFile(enableCom = false, Nil, ModuleLoadStrategy.WaitForLoad, TimeoutConfig(script = 30, page = 30, implicitWait = None, moduleLoadWait = 2))
     val content = Files.readAllLines(setupFile).asScala.mkString("\n")
     
     // Verify timeout logic is present
@@ -186,4 +172,11 @@ class ManualCompletionTest {
     // Cleanup
     setupFile.toFile.delete()
   }
+
+  private def sampleConfig: SeleniumConfig =
+    SeleniumConfig(
+      browser = BrowserProfile(Browser.Chrome),
+      runtime = RuntimeProfile(ModuleConfig(ModuleKind.ESModule)),
+      execution = ExecutionProfile(TimeoutConfig(script = 30, page = 30))
+    )
 }
