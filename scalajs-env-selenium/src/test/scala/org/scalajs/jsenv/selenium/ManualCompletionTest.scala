@@ -1,9 +1,11 @@
 package org.scalajs.jsenv.selenium
 
-import org.junit.Test
-import org.junit.Assert._
 import java.nio.file.Files
+
 import scala.jdk.CollectionConverters.*
+
+import org.junit.Assert.*
+import org.junit.Test
 
 class ManualCompletionTest {
 

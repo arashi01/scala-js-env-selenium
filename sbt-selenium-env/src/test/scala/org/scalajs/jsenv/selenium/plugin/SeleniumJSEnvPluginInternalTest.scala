@@ -1,10 +1,11 @@
 package org.scalajs.jsenv.selenium.plugin
 
-import org.junit.Assert.*
-import org.junit.Test
 import org.scalajs.jsenv.selenium.*
 import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginImports.Selenium
 import org.scalajs.jsenv.selenium.plugin.TestUtilities.TestLogger
+
+import org.junit.Assert.*
+import org.junit.Test
 
 class SeleniumJSEnvPluginInternalTest {
 
@@ -25,14 +26,7 @@ class SeleniumJSEnvPluginInternalTest {
       proxy = None,
       mobileEmulationPreset = None,
       enableDevTools = false,
-      enableBiDi = false,
-      forwardBrowserLogs = true,
-      failOnBrowserErrors = false,
-      logNetworkEvents = false,
-      logNavigationEvents = false,
-      logScriptEvents = false,
-      captureScriptMessages = false,
-      biDiPreloadScripts = Seq.empty,
+      failOnJavaScriptErrors = true,
       windowSize = None,
       timeoutConfig = TimeoutConfig(
         script = 30,
@@ -69,14 +63,7 @@ class SeleniumJSEnvPluginInternalTest {
       proxy = None,
       mobileEmulationPreset = None,
       enableDevTools = false,
-      enableBiDi = false,
-      forwardBrowserLogs = true,
-      failOnBrowserErrors = false,
-      logNetworkEvents = false,
-      logNavigationEvents = false,
-      logScriptEvents = false,
-      captureScriptMessages = false,
-      biDiPreloadScripts = Seq.empty,
+      failOnJavaScriptErrors = true,
       windowSize = None,
       timeoutConfig = TimeoutConfig(
         script = 30,

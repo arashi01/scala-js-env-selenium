@@ -1,14 +1,18 @@
 package org.scalajs.jsenv.selenium
 
-import org.junit.Assert.*
-import org.junit.Test
-import org.scalajs.jsenv.{Input, RunConfig}
-
 import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Path}
+import java.nio.file.Files
+import java.nio.file.Path
+
 import scala.concurrent.Await
 import scala.concurrent.duration.*
 import scala.util.Try
+
+import org.scalajs.jsenv.Input
+import org.scalajs.jsenv.RunConfig
+
+import org.junit.Assert.*
+import org.junit.Test
 
 /** Tests actual JavaScript execution with ModuleResolver in different scenarios */
 class ModuleResolverExecutionTest {

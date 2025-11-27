@@ -1,14 +1,16 @@
 package org.scalajs.jsenv.selenium
 
-import org.junit.Assert.*
-import org.junit.Test
-import org.scalajs.jsenv.*
-
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+
 import scala.concurrent.Await
 import scala.concurrent.duration.*
 import scala.util.Try
+
+import org.scalajs.jsenv.*
+
+import org.junit.Assert.*
+import org.junit.Test
 
 class SeleniumJSEnvIntegrationTest {
 
@@ -306,6 +308,6 @@ class SeleniumJSEnvIntegrationTest {
     // Verify config is created correctly
     assertEquals("Script timeout should be 1 second", 1, config.timeoutConfig.script)
     assertEquals("Page timeout should be 1 second", 1, config.timeoutConfig.page)
-    assertEquals("Log level should be Info by default", LogLevel.Info, config.logLevel)
+    assertEquals("Min log level should be Info by default", org.scalajs.logging.Level.Info, config.minLogLevel)
   }
 }

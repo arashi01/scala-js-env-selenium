@@ -2,6 +2,9 @@ package org.scalajs.jsenv.selenium
 
 import java.nio.file.Path
 
+import org.scalajs.logging.Level as JSLevel
+import org.scalajs.logging.Logger as JSLogger
+
 /**
  * Optional browser-specific knobs that complement the high-level [[BrowserConfig]].
  *
@@ -14,8 +17,7 @@ import java.nio.file.Path
  *  @param extensions Browser extension bundles that should be pre-loaded. Each entry is converted to a `java.io.File`
  *                    and passed to Selenium, which currently supports Chromium-based `.crx` archives.
  *  @param environment Environment-like metadata attached to the capabilities block. Remote sessions use
- *                     `environment("browserName")` to infer a browser default inside [[Browser.Remote]], and the
- *                     entries are also propagated into BiDi feature detection decisions in the BiDi support helpers.
+ *                     `environment("browserName")` to infer a browser default inside [[Browser.Remote]].
  */
 final case class BrowserCapabilities(arguments: Seq[String] = Seq.empty,
                                      preferences: Map[String, Any] = Map.empty,
@@ -81,29 +83,6 @@ object PageLoadStrategy {
 }
 
 /**
- * Verbosity levels intended to filter logging across the Selenium JS env runtime.
- *
- *  @todo The captured value is currently stored on [[SeleniumConfig.logLevel]] but we do not yet gate log emission
- *        inside the internal logger / Selenium runtime. Wire the filter before the next release so the setting has user-visible
- *        impact.
- */
-sealed trait LogLevel extends Product with Serializable
-
-object LogLevel {
-  case object Off extends LogLevel
-
-  case object Error extends LogLevel
-
-  case object Warn extends LogLevel
-
-  case object Info extends LogLevel
-
-  case object Debug extends LogLevel
-
-  case object Trace extends LogLevel
-}
-
-/**
  * Configures how the WebDriver executable is resolved.
  *
  * [[DriverProvider.SeleniumManager]] delegates to Selenium's built-in manager, whereas [[DriverProvider.Custom]] lets
@@ -117,62 +96,6 @@ object DriverProvider {
 
   /** Supplies a custom WebDriver binary and, optionally, an alternate browser executable. */
   final case class Custom(driverPath: Path, browserBinary: Option[Path] = None) extends DriverProvider
-}
-
-/**
- * Defines features attached to the WebDriver BiDi session.
- *
- * BiDi support is negotiated inside the BiDi initialisation routine; each flag in this configuration toggles observers or
- * recording pipelines when the target browser exposes the capability (`BiDiFeatureMatrix`).
- *
- * @param forwardConsoleLogs Whether console entries are forwarded through the js-env log bridge.
- * @param failOnJavaScriptErrors When enabled, the run aborts if the BiDi log stream records an error entry.
- * @param logNetworkEvents Enables network event subscription for diagnostic output.
- * @param logNavigationEvents Enables navigation event subscription (subject to browser support constraints).
- * @param logScriptEvents Emits script lifecycle events via BiDi.
- * @param captureScriptMessages Captures `window.__seleniumJsEnv` message payloads as BiDi script logs.
- * @param preloadScripts Paths or identifiers of BiDi preload scripts injected before user code runs.
- */
-final case class BiDiConfig private(forwardConsoleLogs: Boolean,
-                                    failOnJavaScriptErrors: Boolean,
-                                    logNetworkEvents: Boolean,
-                                    logNavigationEvents: Boolean,
-                                    logScriptEvents: Boolean,
-                                    captureScriptMessages: Boolean,
-                                    preloadScripts: Seq[String])
-
-object BiDiConfig {
-  private val emptyScripts: Seq[String] = Seq.empty
-
-  val Disabled: BiDiConfig = new BiDiConfig(
-    forwardConsoleLogs = false,
-    failOnJavaScriptErrors = false,
-    logNetworkEvents = false,
-    logNavigationEvents = false,
-    logScriptEvents = false,
-    captureScriptMessages = false,
-    preloadScripts = emptyScripts
-  )
-
-  def apply(
-             forwardConsoleLogs: Boolean,
-             failOnJavaScriptErrors: Boolean,
-             logNetworkEvents: Boolean,
-             logNavigationEvents: Boolean,
-             logScriptEvents: Boolean,
-             captureScriptMessages: Boolean,
-             preloadScripts: Seq[String]): BiDiConfig =
-    new BiDiConfig(
-      forwardConsoleLogs = forwardConsoleLogs,
-      failOnJavaScriptErrors = failOnJavaScriptErrors,
-      logNetworkEvents = logNetworkEvents,
-      logNavigationEvents = logNavigationEvents,
-      logScriptEvents = logScriptEvents,
-      captureScriptMessages = captureScriptMessages,
-      preloadScripts = preloadScripts
-    )
-
-  def default: BiDiConfig = Disabled
 }
 
 /**
@@ -193,8 +116,7 @@ object BiDiConfig {
  *                            `options.setAcceptInsecureCerts`.
  * @param proxy             Per-session proxy definition installed onto the Selenium options object.
  * @param pageLoadStrategy  Delegates to Selenium's page load strategy enum to alter navigation timeouts.
- * @param enableBiDi        Requests BiDi enablement; we add `webSocketUrl` capability and later negotiate features.
- * @param enableDevTools    Enables Chromedriver DevTools via the `se:cdp` capability when possible.
+ * @param enableDevTools    Enables Chromium DevTools via the `se:cdp` capability when possible (best effort).
  */
 final case class BrowserConfig(browser: Browser,
                                headless: Boolean = false,
@@ -205,7 +127,6 @@ final case class BrowserConfig(browser: Browser,
                                acceptInsecureCerts: Boolean = false,
                                proxy: Option[ProxyConfig] = None,
                                pageLoadStrategy: PageLoadStrategy = PageLoadStrategy.Normal,
-                               enableBiDi: Boolean = false,
                                enableDevTools: Boolean = false)
 
 // We intentionally keep a local ModuleKind to express desired tag type at runtime.
@@ -295,10 +216,10 @@ object TimeoutConfig {
  * @param browser               Browser-specific knobs, forwarded to [[Browser]] factories before session creation.
  * @param moduleConfig          Module resolver + dev-server wiring for HTML/JS materialisation handled by the Selenium runtime.
  * @param timeoutConfig         Timeouts enforced both in WebDriver and inside the generated setup script.
- * @param enableBiDi            Mirrors [[BrowserConfig.enableBiDi]] at the top level and drives BiDi negotiation.
  * @param enableDevTools        Mirrors [[BrowserConfig.enableDevTools]] at the top level for convenience.
- * @param biDiConfig            Feature toggles consumed during BiDi initialisation.
- * @param logLevel              Desired logging verbosity captured for future filtering. See TODO in [[LogLevel]].
+ * @param failOnJavaScriptErrors When true (default) any captured JavaScript error aborts the run. When false the
+ *                              errors are logged but execution continues (useful for exploratory debugging).
+ * @param minLogLevel           Minimum logging level for filtering. Messages below this level are suppressed.
  * @param environmentVariables  Key-value pairs exposed to user code via `window.__SCALAJS_ENV__` within
  *                              the generated HTML page. Merge precedence favours `RunConfig.env` during execution.
  * @param initScript            Optional JavaScript snippet injected ahead of application modules in the generated
@@ -309,11 +230,10 @@ object TimeoutConfig {
 final case class SeleniumConfig(browser: BrowserConfig,
                                 moduleConfig: ModuleConfig,
                                 timeoutConfig: TimeoutConfig,
-                                enableBiDi: Boolean = false,
                                 enableDevTools: Boolean = false,
-                                biDiConfig: BiDiConfig = BiDiConfig.default,
-                                logLevel: LogLevel = LogLevel.Info,
+                                failOnJavaScriptErrors: Boolean = true,
+                                minLogLevel: JSLevel = JSLevel.Info,
                                 environmentVariables: Map[String, String] = Map.empty,
                                 initScript: Option[String] = None,
                                 moduleLoadingStrategy: ModuleLoadStrategy = ModuleLoadStrategy.Auto,
-                                logger: Logger = Logger.Console)
+                                logger: JSLogger = NoOpLogger)

@@ -1,8 +1,8 @@
 package org.scalajs.jsenv.selenium
 
-import org.scalajs.jsenv.RunConfig
+import java.io.*
 
-import java.io._
+import org.scalajs.jsenv.RunConfig
 
 private[selenium] object OutputStreams {
   final class Streams(val out: PrintStream, val err: PrintStream) {

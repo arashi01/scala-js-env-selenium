@@ -1,9 +1,10 @@
 package org.scalajs.jsenv.selenium
 
-import org.junit.Test
+import scala.concurrent.duration.*
+
 import org.scalajs.jsenv.test.kit.TestKit
 
-import scala.concurrent.duration._
+import org.junit.Test
 
 /** Additional tests to validate automatic completion heuristics. */
 class SeleniumAutoCompletionTest {

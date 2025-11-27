@@ -1,12 +1,13 @@
 package org.scalajs.jsenv.selenium.plugin
 
-import org.junit.Assert.*
-import org.junit.Test
-import org.scalajs.jsenv.selenium.plugin.TestUtilities.TestLogger
-
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+
+import org.scalajs.jsenv.selenium.plugin.TestUtilities.TestLogger
+
+import org.junit.Assert.*
+import org.junit.Test
 
 class NodeModuleDiscoveryTest {
 

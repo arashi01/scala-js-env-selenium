@@ -1,9 +1,10 @@
 package org.scalajs.jsenv.selenium
 
-import java.net._
-import java.nio.file._
+import java.net.*
+import java.nio.file.*
 import java.util
 import java.util.concurrent.atomic.AtomicReference
+
 import scala.util.Try
 
 private[selenium] sealed abstract class FileMaterializer {

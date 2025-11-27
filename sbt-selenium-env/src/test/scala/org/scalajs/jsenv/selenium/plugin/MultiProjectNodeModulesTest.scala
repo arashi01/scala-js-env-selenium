@@ -1,11 +1,13 @@
 package org.scalajs.jsenv.selenium.plugin
 
-import org.junit.Assert.*
-import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+
 import org.scalajs.jsenv.selenium.plugin.TestUtilities.TestLogger
 
-import java.io.File
-import java.nio.file.{Files, Path}
+import org.junit.Assert.*
+import org.junit.Test
 
 class MultiProjectNodeModulesTest {
 

@@ -31,11 +31,6 @@ private[selenium] final case class ModuleResolver(importMap: Map[String, String]
 
 private[selenium] object ModuleResolver {
 
-  /** Create a ModuleResolver from a Map of module specifiers to URLs/paths */
-  def apply(importMap: Map[String, String]): ModuleResolver = {
-    new ModuleResolver(importMap)
-  }
-
   /** Create an empty ModuleResolver */
   def empty: ModuleResolver = ModuleResolver(Map.empty)
 }

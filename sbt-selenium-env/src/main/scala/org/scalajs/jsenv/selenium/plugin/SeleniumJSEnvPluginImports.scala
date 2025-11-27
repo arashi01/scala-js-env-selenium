@@ -1,7 +1,10 @@
 package org.scalajs.jsenv.selenium.plugin
 
 import org.scalajs.jsenv.selenium
-import sbt.{File, settingKey, taskKey}
+
+import sbt.File
+import sbt.settingKey
+import sbt.taskKey
 
 object SeleniumJSEnvPluginImports {
 
@@ -55,14 +58,9 @@ object SeleniumJSEnvPluginImports {
   val seleniumProxy = settingKey[Option[Selenium.ProxyConfig]]("Proxy configuration (default: None)")
   val seleniumMobileEmulationPreset = settingKey[Option[String]]("Mobile emulation preset device name (Chrome only), e.g., 'iPhone SE' (default: None)")
   val seleniumEnableDevTools = settingKey[Boolean]("Enable DevTools protocol (CDP) when supported (default: false)")
-  val seleniumEnableBiDi = settingKey[Boolean]("Enable WebDriver BiDi when supported (default: false)")
-  val seleniumForwardBrowserLogs = settingKey[Boolean]("Forward browser console logs via BiDi when available (default: true)")
-  val seleniumFailOnBrowserErrors = settingKey[Boolean]("Fail the run when BiDi reports JavaScript errors (default: false)")
-  val seleniumLogNetworkEvents = settingKey[Boolean]("Log BiDi network lifecycle events (default: false)")
-  val seleniumLogNavigationEvents = settingKey[Boolean]("Log BiDi navigation lifecycle events (default: false)")
-  val seleniumLogScriptEvents = settingKey[Boolean]("Log BiDi script events and exceptions (default: false)")
-  val seleniumCaptureScriptMessages = settingKey[Boolean]("Capture BiDi script channel messages (default: false)")
-  val seleniumBiDiPreloadScripts = settingKey[Seq[String]]("JavaScript preload functions to inject via BiDi (default: Nil)")
+  val seleniumFailOnJavaScriptErrors = settingKey[Boolean](
+    "Treat captured JavaScript errors as fatal (default: true). When false the errors are logged but execution continues."
+  )
   val seleniumWindowSize = settingKey[Option[(Int, Int)]]("Browser window size (width, height)")
   val seleniumTimeout = settingKey[Selenium.TimeoutConfig]("Timeout configuration applied to WebDriver and module loading (default: (30s, 30s, 'None', 30s))")
 

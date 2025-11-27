@@ -1,15 +1,16 @@
 package org.scalajs.jsenv.selenium
 
-import org.junit.Assert.*
-import org.junit.Test
+import java.net.URI
+import java.nio.file.Paths
+
 import org.openqa.selenium.Platform
 import org.openqa.selenium.chrome.ChromeDriver
 import org.openqa.selenium.edge.EdgeDriver
 import org.openqa.selenium.firefox.FirefoxDriver
 import org.openqa.selenium.safari.SafariDriver
 
-import java.net.URI
-import java.nio.file.Paths
+import org.junit.Assert.*
+import org.junit.Test
 
 class BrowserTest {
 
@@ -34,7 +35,7 @@ class BrowserTest {
     
     // This would require Chrome to be installed, so we'll just test that it doesn't throw during setup
     try {
-      val driver = Browser.Chrome.createDriver(config)
+      val driver = Browser.Chrome.createDriver(config, NoOpLogger)
       assertNotNull("Driver should be created", driver)
       assertTrue("Should be ChromeDriver", driver.isInstanceOf[ChromeDriver])
       driver.quit()
@@ -59,7 +60,7 @@ class BrowserTest {
     )
     
     try {
-      val driver = Browser.Firefox.createDriver(config)
+      val driver = Browser.Firefox.createDriver(config, NoOpLogger)
       assertNotNull("Driver should be created", driver)
       assertTrue("Should be FirefoxDriver", driver.isInstanceOf[FirefoxDriver])
       driver.quit()
@@ -79,7 +80,7 @@ class BrowserTest {
     )
     
     try {
-      val driver = Browser.Edge.createDriver(config)
+      val driver = Browser.Edge.createDriver(config, NoOpLogger)
       assertNotNull("Driver should be created", driver)
       assertTrue("Should be EdgeDriver", driver.isInstanceOf[EdgeDriver])
       driver.quit()
@@ -105,7 +106,7 @@ class BrowserTest {
     )
     
     try {
-      val driver = Browser.Safari.createDriver(config)
+      val driver = Browser.Safari.createDriver(config, NoOpLogger)
       assertNotNull("Driver should be created", driver)
       assertTrue("Should be SafariDriver", driver.isInstanceOf[SafariDriver])
       driver.quit()

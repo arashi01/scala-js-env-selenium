@@ -1,6 +1,7 @@
 package org.scalajs.jsenv.selenium
 
-import org.scalajs.jsenv.test._
+import org.scalajs.jsenv.test.*
+
 import org.junit.runner.RunWith
 
 /**
@@ -61,7 +62,7 @@ object SeleniumJSEnvSuite {
         script = scriptTimeout,
         page = pageTimeout
       ),
-      logLevel = LogLevel.Warn
+      minLogLevel = org.scalajs.logging.Level.Warn
     )
 
     SeleniumJSEnv(config)

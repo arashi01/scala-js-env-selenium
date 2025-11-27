@@ -1,13 +1,16 @@
 package org.scalajs.jsenv.selenium.plugin
 
+import java.nio.file.Files
+import java.nio.file.Path
+
+import scala.collection.mutable
+import scala.util.Try
+import scala.util.Using
+
 import com.github.plokhotnyuk.jsoniter_scala.core.*
 import com.github.plokhotnyuk.jsoniter_scala.macros.*
 import sbt.*
 import sbt.util.Logger
-
-import java.nio.file.{Files, Path}
-import scala.collection.mutable
-import scala.util.{Try, Using}
 
 /** Best-effort Node.js module discovery and import map generation for sbt builds.
  *

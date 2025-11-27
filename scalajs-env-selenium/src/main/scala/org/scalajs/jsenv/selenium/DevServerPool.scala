@@ -2,9 +2,12 @@ package org.scalajs.jsenv.selenium
 
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
+
 import scala.collection.concurrent.TrieMap
 import scala.util.Try
 import scala.util.control.NonFatal
+
+import org.scalajs.logging.Logger as JSLogger
 
 /** Thread-safe pool for managing shared DevServer instances across multiple test runs.
  *
@@ -25,7 +28,7 @@ private[selenium] object DevServerPool {
   private final class ServerEntry(
     val server: DevServer,
     val port: Int,
-    val logger: Logger
+    val logger: JSLogger
   ) {
     private val refCount = new java.util.concurrent.atomic.AtomicInteger(0)
     private val valid = new java.util.concurrent.atomic.AtomicBoolean(true)
@@ -67,7 +70,7 @@ private[selenium] object DevServerPool {
     outputPath: Path,
     nodeModulesPath: Option[Path],
     port: Option[Int],
-    logger: Logger
+    logger: JSLogger
   ): Handle = {
     val key: ServerKey = ServerKey(outputPath, nodeModulesPath, port)
 
@@ -75,7 +78,7 @@ private[selenium] object DevServerPool {
     pool.get(key) match {
       case Some(entry) =>
         val refCount = entry.acquire()
-        logger.debug(s"Reusing existing Selenium HTTP server on port ${entry.port} (refCount=$refCount)")
+        logger.debug(s"Reusing existing HTTP server on port ${entry.port} (refCount=$refCount)")
         return new Handle(key, entry)
 
       case None =>
@@ -85,12 +88,12 @@ private[selenium] object DevServerPool {
           pool.get(key) match {
             case Some(entry) =>
               val refCount = entry.acquire()
-              logger.debug(s"Reusing existing Selenium HTTP server on port ${entry.port} (refCount=$refCount)")
+              logger.debug(s"Reusing existing HTTP server on port ${entry.port} (refCount=$refCount)")
               new Handle(key, entry)
 
             case None =>
               // Actually create the server
-              logger.debug(s"Creating new Selenium HTTP server for key: $key")
+              logger.debug(s"Creating new HTTP server: outputPath=$outputPath, nodeModules=${nodeModulesPath.fold("<none>")(_.toString)}, port=${port.fold("<random>")(_.toString)}")
               val server = DevServer(outputPath, nodeModulesPath, port, logger)
               
               Try {
@@ -98,11 +101,12 @@ private[selenium] object DevServerPool {
                 val entry = new ServerEntry(server, actualPort, logger)
                 entry.acquire() // Initial reference
                 pool.put(key, entry)
-                logger.info(s"Created and started new Selenium HTTP server on port $actualPort (refCount=1)")
+                logger.info(s"HTTP server started on port $actualPort (refCount=1)")
                 new Handle(key, entry)
               }.recover {
                 case NonFatal(ex) =>
                   // Cleanup on failure
+                  logger.error(s"Failed to start HTTP server: ${ex.getClass.getSimpleName}: ${ex.getMessage}")
                   Try(server.close())
                   throw ex
               }.get
@@ -118,15 +122,15 @@ private[selenium] object DevServerPool {
    */
   private def release(key: ServerKey, entry: ServerEntry): Unit = {
     val newCount: Int = entry.release()
-    entry.logger.debug(s"Released Selenium HTTP server on port ${entry.port} (refCount=$newCount)")
+    entry.logger.debug(s"Released HTTP server reference on port ${entry.port} (refCount=$newCount)")
 
     if (newCount <= 0) {
       // Last reference released - cleanup
-      entry.logger.debug(s"Cleaning up Selenium HTTP server on port ${entry.port}")
+      entry.logger.debug(s"Shutting down HTTP server on port ${entry.port} (refCount reached zero)")
       pool.remove(key)
       Try(entry.server.close()).recover {
         case ex =>
-          entry.logger.warn(s"Error closing Selenium HTTP server: ${ex.getMessage}")
+          entry.logger.warn(s"Error closing HTTP server on port ${entry.port}: ${ex.getMessage}")
       }
     }
   }
@@ -140,11 +144,15 @@ private[selenium] object DevServerPool {
     val entries: List[ServerEntry] = pool.values.toList
     pool.clear()
 
+    if (entries.nonEmpty) {
+      System.err.println(s"[DevServerPool] Emergency shutdown: stopping ${entries.size} HTTP server(s)")
+    }
+
     entries.foreach { entry =>
       entry.invalidate() // Mark as invalid so handles detect shutdown
       Try(entry.server.close()).recover {
         case ex =>
-          System.err.println(s"Error shutting down Selenium HTTP server on port ${entry.port}: ${ex.getMessage}")
+          System.err.println(s"[DevServerPool] Error shutting down HTTP server on port ${entry.port}: ${ex.getMessage}")
       }
     }
   }

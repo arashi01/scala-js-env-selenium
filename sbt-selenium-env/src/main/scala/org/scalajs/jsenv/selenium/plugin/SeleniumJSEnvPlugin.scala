@@ -1,9 +1,11 @@
 package org.scalajs.jsenv.selenium.plugin
 
-import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginImports.*
-import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginImports.Selenium.*
 import org.scalajs.sbtplugin.ScalaJSPlugin
 import org.scalajs.sbtplugin.ScalaJSPlugin.autoImport.*
+
+import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginImports.*
+import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginImports.Selenium.*
+
 import sbt.*
 import sbt.Keys.*
 
@@ -32,14 +34,7 @@ object SeleniumJSEnvPlugin extends AutoPlugin {
     seleniumProxy := None,
     seleniumMobileEmulationPreset := None,
     seleniumEnableDevTools := false,
-    seleniumEnableBiDi := false,
-    seleniumForwardBrowserLogs := true,
-    seleniumFailOnBrowserErrors := false,
-    seleniumLogNetworkEvents := false,
-    seleniumLogNavigationEvents := false,
-    seleniumLogScriptEvents := false,
-    seleniumCaptureScriptMessages := false,
-    seleniumBiDiPreloadScripts := Seq.empty,
+    seleniumFailOnJavaScriptErrors := true,
     seleniumWindowSize := None,
     seleniumTimeout := TimeoutConfig(
       script = 30,
@@ -73,14 +68,7 @@ object SeleniumJSEnvPlugin extends AutoPlugin {
       proxy = (config / seleniumProxy).value,
       mobileEmulationPreset = (config / seleniumMobileEmulationPreset).value,
       enableDevTools = (config / seleniumEnableDevTools).value,
-      enableBiDi = (config / seleniumEnableBiDi).value,
-      forwardBrowserLogs = (config / seleniumForwardBrowserLogs).value,
-      failOnBrowserErrors = (config / seleniumFailOnBrowserErrors).value,
-      logNetworkEvents = (config / seleniumLogNetworkEvents).value,
-      logNavigationEvents = (config / seleniumLogNavigationEvents).value,
-      logScriptEvents = (config / seleniumLogScriptEvents).value,
-      captureScriptMessages = (config / seleniumCaptureScriptMessages).value,
-      biDiPreloadScripts = (config / seleniumBiDiPreloadScripts).value,
+      failOnJavaScriptErrors = (config / seleniumFailOnJavaScriptErrors).value,
       windowSize = (config / seleniumWindowSize).value,
       timeoutConfig = (config / seleniumTimeout).value
     )

@@ -1,7 +1,8 @@
 package org.scalajs.jsenv.selenium
 
 import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Path}
+import java.nio.file.Files
+import java.nio.file.Path
 
 private[selenium] object JSSetup {
   def setupFile(enableCom: Boolean, args: List[String] = Nil,
@@ -32,12 +33,15 @@ private[selenium] object JSSetup {
 
     s"""
        |(function() {
-       |  // Setup process.argv emulation for Node.js compatibility
-       |  if (typeof window !== 'undefined') {
-       |    window.process = window.process || {};
-       |    window.process.argv = ['node', 'script.js'].concat($argsArray);
-       |    window.__SCALAJS_ARGS__ = $argsArray;
-       |  }
+       |  var setupStatusTarget = (typeof window !== 'undefined') ? window :
+       |    (typeof globalThis !== 'undefined' ? globalThis : this);
+       |  try {
+       |    // Setup process.argv emulation for Node.js compatibility
+       |    if (typeof window !== 'undefined') {
+       |      window.process = window.process || {};
+       |      window.process.argv = ['node', 'script.js'].concat($argsArray);
+       |      window.__SCALAJS_ARGS__ = $argsArray;
+       |    }
        |
        |  // Buffers for console.log / console.error
        |  var consoleLog = [];
@@ -527,6 +531,13 @@ private[selenium] object JSSetup {
        |      else onMessage(msg);
        |    }
        |  };
+       |
+       |  setupStatusTarget.__seleniumSetupStatus = { ok: true };
+       |} catch (err) {
+       |  var message = err && (err.stack || err.message) ? (err.stack || err.message) : String(err);
+       |  setupStatusTarget.__seleniumSetupStatus = { ok: false, error: message };
+       |  throw err;
+       |}
        |}).call(this)
     """.stripMargin
   }

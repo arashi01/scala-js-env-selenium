@@ -1,16 +1,29 @@
 package org.scalajs.jsenv.selenium
 
-import org.openqa.selenium._
-import org.scalajs.jsenv._
-
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import java.util.concurrent.{ConcurrentLinkedQueue, ExecutorService, Executors, TimeUnit}
+
 import scala.annotation.tailrec
-import scala.jdk.CollectionConverters._
-import scala.concurrent.{ExecutionContext, ExecutionContextExecutorService, Future, blocking}
+import scala.concurrent.ExecutionContext
+import scala.concurrent.ExecutionContextExecutorService
+import scala.concurrent.Future
+import scala.concurrent.blocking
+import scala.jdk.CollectionConverters.*
+import scala.util.Failure
+import scala.util.Success
+import scala.util.Try
 import scala.util.control.NonFatal
-import scala.util.{Failure, Success, Try}
+
+import org.scalajs.jsenv.*
+import org.scalajs.logging.Level as JSLevel
+import org.scalajs.logging.Logger as JSLogger
+import org.scalajs.logging.NullLogger as JSNullLogger
+
+import org.openqa.selenium.*
 
 private object SeleniumRun {
   private val pollingThreadCounter = new java.util.concurrent.atomic.AtomicInteger(0)
@@ -49,17 +62,57 @@ private object SeleniumRun {
     .supportsOnOutputStream()
     .supportsEnv()
 
+  private def mergeLoggers(configLogger: JSLogger, runLogger: JSLogger): JSLogger = {
+    val distinctActiveLoggers =
+      List(configLogger, runLogger)
+        .flatMap(logger => Option(logger))
+        .filterNot(isNoOpLogger)
+        .foldLeft(List.empty[JSLogger]) { (acc, logger) =>
+          if (acc.exists(_ eq logger)) acc else acc :+ logger
+        }
+
+    distinctActiveLoggers match {
+      case Nil => NoOpLogger
+      case single :: Nil => single
+      case head :: tail => new CompositeLogger(head, tail)
+    }
+  }
+
+  private def isNoOpLogger(logger: JSLogger): Boolean =
+    (logger eq null) || (logger eq NoOpLogger) || (logger eq JSNullLogger)
+
+  private final class CompositeLogger(primary: JSLogger, others: List[JSLogger]) extends JSLogger {
+    private val secondaries = others.filterNot(_ eq primary)
+
+    override def log(level: JSLevel, message: => String): Unit = {
+      val evaluated = message
+      primary.log(level, evaluated)
+      secondaries.foreach(_.log(level, evaluated))
+    }
+
+    override def trace(t: => Throwable): Unit = {
+      val evaluated = t
+      primary.trace(evaluated)
+      secondaries.foreach(_.trace(evaluated))
+    }
+
+    override def time(title: String, nanos: Long): Unit = {
+      primary.time(title, nanos)
+      secondaries.foreach(_.time(title, nanos))
+    }
+  }
+
   def start(config: SeleniumConfig, input: Seq[Input], runConfig: RunConfig): JSRun =
     startInternal(config, input, runConfig, enableCom = false)(
-      (driver, streams, materializer, serverHandle, biDiSession, executor) =>
-        new BaseRun(driver, config, streams, materializer, serverHandle, biDiSession, executor),
+      (driver, streams, materializer, serverHandle, executor) =>
+        new BaseRun(driver, config, streams, materializer, serverHandle, executor),
       JSRun.failed
     )
 
   def startWithCom(config: SeleniumConfig, input: Seq[Input], runConfig: RunConfig, onMessage: String => Unit): JSComRun =
     startInternal(config, input, runConfig, enableCom = true)(
-      (driver, streams, materializer, serverHandle, biDiSession, executor) =>
-        new ComRun(driver, config, streams, materializer, serverHandle, biDiSession, onMessage, executor),
+      (driver, streams, materializer, serverHandle, executor) =>
+        new ComRun(driver, config, streams, materializer, serverHandle, onMessage, executor),
       JSComRun.failed
     )
 
@@ -68,7 +121,6 @@ private object SeleniumRun {
       OutputStreams.Streams,
       FileMaterializer,
       Option[DevServerPool.Handle],
-      Option[BiDiSession],
       ExecutionContextExecutorService) => T
 
   private def startInternal[T](config: SeleniumConfig, input: Seq[Input], runConfig: RunConfig, enableCom: Boolean)(
@@ -80,10 +132,8 @@ private object SeleniumRun {
     val devServerHandleRef = new AtomicReference[Option[DevServerPool.Handle]](None)
     val streamsRef = new AtomicReference[Option[OutputStreams.Streams]](None)
     val pollingEcRef = new AtomicReference[Option[ExecutionContextExecutorService]](None)
-    val biDiSessionRef = new AtomicReference[Option[BiDiSession]](None)
 
     def cleanupOnFailure(): Unit = {
-      biDiSessionRef.get().foreach(session => Try(session.close()))
       streamsRef.get().foreach(streams => Try(streams.close()))
       driverRef.get().foreach(driver => Try(driver.quit()))
       materializerRef.get().foreach(mat => Try(mat.close()))
@@ -94,21 +144,10 @@ private object SeleniumRun {
     Try {
       // Merge run-scoped aspects (env & logger) into a per-run effective config
       val mergedEnv = config.environmentVariables ++ runConfig.env // runConfig.env takes precedence
-      // Adapt org.scalajs.logging.Logger to our internal Logger facade
-      val adaptedLogger: Logger = new Logger {
-        def info(msg: String): Unit = runConfig.logger.info(msg)
-
-        def warn(msg: String): Unit = runConfig.logger.warn(msg)
-
-        def error(msg: String): Unit = runConfig.logger.error(msg)
-
-        def debug(msg: String): Unit = runConfig.logger.debug(msg)
-
-        def trace(msg: String): Unit = runConfig.logger.debug(msg)
-      }
+      val mergedLogger = mergeLoggers(config.logger, runConfig.logger)
       val effectiveConfig = config.copy(
         environmentVariables = mergedEnv,
-        logger = adaptedLogger
+        logger = mergedLogger
       )
       effectiveConfig.logger.debug(s"Using Selenium driver provider: ${effectiveConfig.browser.driverProvider}")
 
@@ -149,7 +188,7 @@ private object SeleniumRun {
 
         case Server.Disabled =>
           // No server - use file:// URLs (limited ESM support)
-          effectiveConfig.logger.warn("HTTP server disabled - using file:// URLs with limited module support")
+          effectiveConfig.logger.warn("HTTP server disabled — using file:// URLs with limited ES module support. Consider enabling HTTP server for full functionality.")
           val mat = new TempDirFileMaterializer()
           (None, mat)
       }
@@ -159,27 +198,34 @@ private object SeleniumRun {
       val pollingEc = ExecutionContext.fromExecutorService(newPollingExecutor())
       pollingEcRef.set(Some(pollingEc))
 
-      // Create setup JS - will be handled specially in htmlPage to ensure it loads before ES modules
-      val setupJsPath = JSSetup.setupFile(enableCom, Nil, effectiveConfig.moduleLoadingStrategy, effectiveConfig.timeoutConfig)
+      val setupJsPath = JSSetup.setupFile(
+        enableCom,
+        Nil,
+        effectiveConfig.moduleLoadingStrategy,
+        effectiveConfig.timeoutConfig
+      )
 
       val importMapTag: Option[String] = devServerHandleOpt.map { handle =>
         val resolver = effectiveConfig.moduleConfig.moduleResolver
 
-        effectiveConfig.logger.info(s"Import map size: ${resolver.importMap.size}")
+        effectiveConfig.logger.info(s"ES module import map contains ${resolver.importMap.size} mapping(s)")
 
         // Inline the import map to avoid any fetch-ordering issues
         if (resolver.importMap.nonEmpty) {
           val json = resolver.generateImportMap(handle.url)
-          effectiveConfig.logger.debug(s"Import map JSON (trimmed 2KB): ${json.take(2048)}")
+          effectiveConfig.logger.debug(s"Import map JSON (first 2KB): ${json.take(2048)}")
           s"<script type='importmap'>$json</script>"
         } else ""
       }
 
       val page = materializer.materialize("scalajsRun.html", htmlPage(input, materializer, importMapTag, setupJsPath, effectiveConfig))
-      effectiveConfig.logger.debug(s"Materialized HTML page at $page")
+      effectiveConfig.logger.debug(s"Materialised HTML test page at $page")
 
-      val driver = effectiveConfig.browser.browser.createDriver(effectiveConfig.browser).asInstanceOf[WebDriver with JavascriptExecutor]
+      effectiveConfig.logger.debug(s"Creating Selenium WebDriver for ${effectiveConfig.browser.browser.name}")
+      val driver = effectiveConfig.browser.browser.createDriver(effectiveConfig.browser, effectiveConfig.logger).asInstanceOf[WebDriver with JavascriptExecutor]
       driverRef.set(Some(driver))
+      effectiveConfig.logger.info(s"Selenium WebDriver created successfully: ${effectiveConfig.browser.browser.name}")
+      
       // Apply configured timeouts if possible
       Try {
         val tm = driver.manage().timeouts()
@@ -188,17 +234,19 @@ private object SeleniumRun {
         effectiveConfig.timeoutConfig.implicitWait.foreach { seconds =>
           tm.implicitlyWait(java.time.Duration.ofSeconds(seconds.toLong))
         }
-      } // Ignore timeout configuration failures
+        effectiveConfig.logger.debug(s"WebDriver timeouts configured: page=${effectiveConfig.timeoutConfig.page}s, script=${effectiveConfig.timeoutConfig.script}s" +
+          effectiveConfig.timeoutConfig.implicitWait.fold("")(w => s", implicit=$w" + "s"))
+      }.recover {
+        case ex =>
+          effectiveConfig.logger.warn(s"Failed to configure WebDriver timeouts: ${ex.getMessage}")
+      }
       val streams = OutputStreams.prepare(runConfig)
       streamsRef.set(Some(streams))
-
-      val biDiSession = BiDiSupport.initialize(driver, effectiveConfig, streams)
-      biDiSessionRef.set(biDiSession)
 
       driver.navigate().to(page)
       effectiveConfig.logger.info(s"Selenium navigated to test page: $page")
 
-      newRun(driver, streams, materializer, devServerHandleRef.get(), biDiSession, pollingEc)
+      newRun(driver, streams, materializer, devServerHandleRef.get(), pollingEc)
     } match {
       case Success(result) => result
       case Failure(NonFatal(t)) =>
@@ -223,6 +271,8 @@ private object SeleniumRun {
       case _ => false
     }
 
+    cfg.logger.debug(s"Loading ${regularScripts.size} script(s) and ${esModules.size} ES module(s)")
+
     // Create setup tag - MUST load before ES modules to provide window.__jsenv API
     val setupTag = makeTag(setupJsPath, "text/javascript", materializer)
 
@@ -243,6 +293,7 @@ private object SeleniumRun {
 
     // Environment variables injection
     val envScript = if (cfg.environmentVariables.nonEmpty) {
+      cfg.logger.debug(s"Injecting ${cfg.environmentVariables.size} environment variable(s) into test page")
       val pairs = cfg.environmentVariables.map { case (k, v) =>
         val kk = Util.escapeJs(k)
         val vv = Util.escapeJs(v)
@@ -251,7 +302,10 @@ private object SeleniumRun {
       s"<script>\n        $pairs\n      </script>"
     } else ""
 
-    val initScriptTag = cfg.initScript.fold("")(code => s"<script>\n      $code\n    </script>")
+    val initScriptTag = cfg.initScript.fold("") { code =>
+      cfg.logger.debug(s"Including initialisation script (${code.length} bytes)")
+      s"<script>\n      $code\n    </script>"
+    }
 
     val head =
       s"""
@@ -296,7 +350,6 @@ private object SeleniumRun {
                                 streams: OutputStreams.Streams,
                                 materializer: FileMaterializer,
                                 devServerHandle: Option[DevServerPool.Handle],
-                                biDiSession: Option[BiDiSession],
                                 pollingEc: ExecutionContextExecutorService) extends JSRun {
 
     private[this] val stopFlag = new java.util.concurrent.atomic.AtomicBoolean(false)
@@ -324,7 +377,7 @@ private object SeleniumRun {
 
     private def cleanup(): Unit = {
       if (cleanedUp.compareAndSet(false, true)) {
-        SeleniumRun.cleanup(driver, streams, materializer, devServerHandle, biDiSession, pollingEc)
+        SeleniumRun.cleanup(driver, streams, materializer, devServerHandle, pollingEc)
         SeleniumRun.Registry.unregister(this)
       }
     }
@@ -341,15 +394,42 @@ private object SeleniumRun {
       driver.executeScript(s"return !!$intf;").asInstanceOf[Boolean]
 
     private def waitForInterface(): Unit = {
+      val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
       @tailrec
       def loop(): Unit = {
-        if (!stopFlag.get() && !isInterfaceUp()) {
+        if (!stopFlag.get()) {
+          if (isInterfaceUp()) return
+
+          checkSetupStatus().foreach { err =>
+            throw new IllegalStateException(s"JavaScript setup failed before interface initialised: $err")
+          }
+
+          if (System.nanoTime() > deadlineNanos)
+            throw new IllegalStateException("Timed out waiting for Selenium JS bridge initialisation")
+
           pause()
           loop()
         }
       }
 
       loop()
+    }
+
+    private def checkSetupStatus(): Option[String] = {
+      val raw = driver.executeScript(
+        "return window.__seleniumSetupStatus ? { ok: !!window.__seleniumSetupStatus.ok, error: window.__seleniumSetupStatus.error || null } : null;"
+      )
+
+      raw match {
+        case map: java.util.Map[?, ?] @unchecked =>
+          val okValue = Option(map.get("ok")).exists {
+            case b: java.lang.Boolean => b.booleanValue()
+            case other => other != null && other.toString == "true"
+          }
+          if (okValue) None
+          else Some(Option(map.get("error")).map(_.toString).getOrElse("Unknown setup error"))
+        case _ => None
+      }
     }
 
     private def pollLoop(): Unit = {
@@ -388,17 +468,15 @@ private object SeleniumRun {
       })
       data.get("msgs").forEach(consumer(receivedMessage))
 
-      val errs = data.get("errors")
-      if (!errs.isEmpty) {
-        val first = errs.get(0)
-        throw new JSException(s"JavaScript error: $first", None)
+      val capturedErrors = Option(data.get("errors")).map(_.asScala.toList).getOrElse(Nil)
+      if (capturedErrors.nonEmpty) {
+        capturedErrors.foreach(err => cfg.logger.error(s"JavaScript error: $err"))
+        if (cfg.failOnJavaScriptErrors) {
+          val first = capturedErrors.headOption.getOrElse("Unknown JavaScript error")
+          throw new JSException(s"JavaScript error: $first", None)
+        }
       }
 
-      biDiSession.foreach { session =>
-        session.drainScriptMessages().foreach(receivedMessage)
-        session.drainJavaScriptErrors().headOption
-          .foreach(error => throw new JSException(error.message, error.stackTrace))
-      }
       sendAll()
     }
 
@@ -411,10 +489,9 @@ private object SeleniumRun {
                               streams: OutputStreams.Streams,
                               materializer: FileMaterializer,
                               devServerHandle: Option[DevServerPool.Handle],
-                              biDiSession: Option[BiDiSession],
                               onMessage: String => Unit,
                               pollingEc: ExecutionContextExecutorService)
-    extends BaseRun(driver, cfg, streams, materializer, devServerHandle, biDiSession, pollingEc) with JSComRun {
+    extends BaseRun(driver, cfg, streams, materializer, devServerHandle, pollingEc) with JSComRun {
 
     private[this] val sendQueue = new ConcurrentLinkedQueue[String]
 
@@ -439,10 +516,7 @@ private object SeleniumRun {
                       streams: OutputStreams.Streams,
                       materializer: FileMaterializer,
                       devServerHandle: Option[DevServerPool.Handle],
-                      biDiSession: Option[BiDiSession],
                       executor: ExecutionContextExecutorService): Unit = {
-    // Close BiDi session before quitting driver
-    biDiSession.foreach(session => Try(session.close()))
     streams.close()
     materializer.close()
     // Always quit the driver to prevent browser leaks

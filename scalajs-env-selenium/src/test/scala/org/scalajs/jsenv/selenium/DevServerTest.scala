@@ -1,12 +1,14 @@
 package org.scalajs.jsenv.selenium
 
-import org.junit.Assert.*
-import org.junit.Test
-
 import java.net.URI
-import java.net.http.{HttpClient, HttpRequest, HttpResponse}
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+
+import org.junit.Assert.*
+import org.junit.Test
 
 class DevServerTest {
 
@@ -15,7 +17,7 @@ class DevServerTest {
     val tempDir = Files.createTempDirectory("devserver-test")
 
     try {
-      val server = DevServer(tempDir, None)
+      val server = DevServer(tempDir, None, NoOpLogger)
 
       // Test that server starts and gets a port
       val port = server.start()
@@ -40,7 +42,7 @@ class DevServerTest {
       val testFile = tempDir.resolve("test.js")
       Files.write(testFile, "console.log('test');".getBytes(StandardCharsets.UTF_8))
 
-      val server = DevServer(tempDir, None)
+      val server = DevServer(tempDir, None, NoOpLogger)
       val port = server.start()
 
       // Test file serving
@@ -69,7 +71,7 @@ class DevServerTest {
     val tempDir = Files.createTempDirectory("devserver-test")
 
     try {
-      val server = DevServer(tempDir, None)
+      val server = DevServer(tempDir, None, NoOpLogger)
       val port = server.start()
 
       val client = HttpClient.newHttpClient()
@@ -112,7 +114,7 @@ class DevServerTest {
       Files.write(htmlFile, "<html></html>".getBytes(StandardCharsets.UTF_8))
       Files.write(cssFile, "body {}".getBytes(StandardCharsets.UTF_8))
 
-      val server = DevServer(tempDir, None)
+      val server = DevServer(tempDir, None, NoOpLogger)
       val port = server.start()
       val client = HttpClient.newHttpClient()
 
@@ -145,7 +147,7 @@ class DevServerTest {
     val tempDir = Files.createTempDirectory("devserver-test")
 
     try {
-      val server = DevServer(tempDir, None)
+      val server = DevServer(tempDir, None, NoOpLogger)
       val port = server.start()
 
       val importMapJson = """{"imports":{"lodash":"./node_modules/lodash/lodash.js"}}"""
@@ -185,7 +187,7 @@ class DevServerTest {
       val lodashFile = lodashDir.resolve("lodash.js")
       Files.write(lodashFile, "export default {};".getBytes(StandardCharsets.UTF_8))
 
-      val server = DevServer(tempDir, Some(nodeModules))
+      val server = DevServer(tempDir, Some(nodeModules), NoOpLogger)
       val port = server.start()
 
       val client = HttpClient.newHttpClient()
@@ -217,7 +219,7 @@ class DevServerTest {
       val externalFile = Files.createTempFile("external", ".js")
       Files.write(externalFile, "console.log('external');".getBytes(StandardCharsets.UTF_8))
 
-      val server = DevServer(tempDir, None)
+      val server = DevServer(tempDir, None, NoOpLogger)
       val port = server.start()
 
       // Register the external file
@@ -246,7 +248,7 @@ class DevServerTest {
     val tempDir = Files.createTempDirectory("devserver-test")
 
     try {
-      val server = DevServer(tempDir, None)
+      val server = DevServer(tempDir, None, NoOpLogger)
       val port = server.start()
 
       val client = HttpClient.newHttpClient()
@@ -273,7 +275,7 @@ class DevServerTest {
       val testFile = tempDir.resolve("test.js")
       Files.write(testFile, "console.log('test');".getBytes(StandardCharsets.UTF_8))
 
-      val server = DevServer(tempDir, None)
+      val server = DevServer(tempDir, None, NoOpLogger)
       val port = server.start()
 
       val client = HttpClient.newHttpClient()

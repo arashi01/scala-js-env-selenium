@@ -1,15 +1,26 @@
 package org.scalajs.jsenv.selenium
 
-import com.sun.net.httpserver.{Headers, HttpExchange, HttpHandler, HttpServer}
+import com.sun.net.httpserver.Headers
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpHandler
+import com.sun.net.httpserver.HttpServer
 
 import java.io.OutputStream
-import java.net.{InetSocketAddress, URLDecoder}
+import java.net.InetSocketAddress
+import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import java.util.concurrent.{ExecutorService, Executors, TimeUnit}
+
 import scala.collection.concurrent.TrieMap
 import scala.util.Try
+
+import org.scalajs.logging.Logger as JSLogger
 
 /** State management for DevServer lifecycle */
 private case class ServerState(server: HttpServer,
@@ -21,22 +32,13 @@ private[selenium] object DevServer {
   def apply(outputPath: Path,
             nodeModulesPath: Option[Path],
             port: Option[Int],
-            logger: Logger): DevServer =
+            logger: JSLogger): DevServer =
     new DevServer(outputPath, nodeModulesPath, port, logger)
 
   def apply(outputPath: Path,
             nodeModulesPath: Option[Path],
-            logger: Logger): DevServer =
+            logger: JSLogger): DevServer =
     new DevServer(outputPath, nodeModulesPath, None, logger)
-
-  def apply(outputPath: Path,
-            nodeModulesPath: Option[Path],
-            port: Option[Int]): DevServer =
-    new DevServer(outputPath, nodeModulesPath, port, Logger.Console)
-
-  def apply(outputPath: Path,
-            nodeModulesPath: Option[Path]): DevServer =
-    new DevServer(outputPath, nodeModulesPath, None, Logger.Console)
 }
 
 /** Simple, hardened static file server used for http:// materialisation.
@@ -48,9 +50,9 @@ private[selenium] object DevServer {
 private[selenium] final class DevServer private(outputPath: Path,
                                                 nodeModulesPath: Option[Path],
                                                 port: Option[Int],
-                                                logger: Logger) extends AutoCloseable {
+                                                logger: JSLogger) extends AutoCloseable {
 
-  private[this] val log: Logger = logger
+  private[this] val log: JSLogger = logger
 
   Files.createDirectories(outputPath) // Ensure directory exists before resolving
   private val outputRoot: Path = outputPath.toRealPath()
@@ -83,11 +85,11 @@ private[selenium] final class DevServer private(outputPath: Path,
           val actualPort: Int = server.getAddress.getPort
           val state: ServerState = ServerState(server, executor, shutdownHook, actualPort)
           serverState.set(state)
-          log.info(s"Selenium HTTP server listening on http://localhost:$actualPort")
+          log.info(s"HTTP server listening on http://localhost:$actualPort")
           actualPort
         } catch {
           case t: Throwable =>
-            log.error(s"Failed to start Selenium HTTP server: ${t.getMessage}")
+            log.error(s"Failed to start HTTP server: ${t.getClass.getSimpleName}: ${t.getMessage}")
             Try(server.stop(0))
             Try {
               executor.shutdownNow()
@@ -96,7 +98,7 @@ private[selenium] final class DevServer private(outputPath: Path,
             throw t
         }
       case state =>
-        log.debug(s"Reusing Selenium HTTP server on http://localhost:${state.port}")
+        log.debug(s"HTTP server already running on http://localhost:${state.port}")
         state.port
     }
   }
@@ -121,7 +123,7 @@ private[selenium] final class DevServer private(outputPath: Path,
           currentState.executor.awaitTermination(1, TimeUnit.SECONDS)
         }
       }
-      log.info(s"Selenium HTTP server stopped on port $currentPort")
+      log.info(s"HTTP server stopped (was on port $currentPort)")
     }
 
     fileRegistry.clear()
@@ -144,7 +146,7 @@ private[selenium] final class DevServer private(outputPath: Path,
   def registerFile(path: String, file: Path): String = {
     require(serverState.get() != null, "Selenium HTTP server must be started before registering files")
     fileRegistry.put(path, file)
-    log.debug(s"Registered static asset $path -> ${file.toAbsolutePath}")
+    log.debug(s"Registered virtual path '$path' → ${file.toAbsolutePath}")
     s"$getUrl$path"
   }
 
@@ -155,7 +157,7 @@ private[selenium] final class DevServer private(outputPath: Path,
     tmp.toFile.deleteOnExit()
     importMapFiles.put(tmp.toString, tmp)
     val registered: String = registerFile("/__importmap.json", tmp)
-    log.debug("Registered import map for Selenium HTTP server")
+    log.debug("ES module import map registered at /__importmap.json")
     registered
   }
 
@@ -184,10 +186,12 @@ private[selenium] final class DevServer private(outputPath: Path,
                   if (Files.isRegularFile(path)) {
                     serveFile(exchange, path)
                   } else {
+                    log.debug(s"File not found or not a regular file: $requestPath")
                     sendError(exchange, 404, "Not Found")
                   }
-                case Some(_) =>
-                  sendError(exchange, 403, "Forbidden - Path traversal not allowed")
+                case Some(path) =>
+                  log.warn(s"Path traversal attempt blocked: $requestPath (resolved to $path outside $root)")
+                  sendError(exchange, 403, "Forbidden — Path traversal not allowed")
                 case None =>
                   sendError(exchange, 404, "Not Found")
               }
@@ -197,7 +201,7 @@ private[selenium] final class DevServer private(outputPath: Path,
 
       result.recover {
         case ex: Throwable =>
-          log.error(s"Unhandled error while serving request ${exchange.getRequestURI}: ${ex.getMessage}")
+          log.error(s"Unhandled exception serving HTTP request ${exchange.getRequestURI}: ${ex.getClass.getSimpleName}: ${ex.getMessage}")
           Try(sendError(exchange, 500, s"Internal Server Error: ${ex.getMessage}"))
       }
 
@@ -206,6 +210,7 @@ private[selenium] final class DevServer private(outputPath: Path,
 
     private def serveFile(exchange: HttpExchange, file: Path, requestPath: Option[String] = None): Unit = {
       if (!Files.exists(file)) {
+        log.debug(s"Requested file does not exist: $file")
         sendError(exchange, 404, "Not Found")
         return
       }
@@ -229,7 +234,7 @@ private[selenium] final class DevServer private(outputPath: Path,
         out.close()
       }.recover {
         case ex =>
-          log.error(s"Error serving $fileName: ${ex.getMessage}")
+          log.error(s"I/O error serving file '$fileName': ${ex.getClass.getSimpleName}: ${ex.getMessage}")
           sendError(exchange, 500, s"Error serving file: ${ex.getMessage}")
       }
     }

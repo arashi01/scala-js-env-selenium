@@ -1,21 +1,32 @@
 package org.scalajs.jsenv.selenium
 
-import org.junit.Test
-import org.junit.Assert._
-import java.nio.file.{Files, Path}
-import java.util.concurrent.{CountDownLatch, CyclicBarrier, Executors, TimeUnit}
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
 import scala.collection.mutable.ArrayBuffer
 import scala.util.Try
 
+import org.scalajs.logging.Logger as JSLogger
+
+import org.junit.Assert.*
+import org.junit.Test
+
 class DevServerPoolTest {
 
-  private class TestLogger extends Logger {
+  private class TestLogger extends JSLogger {
     val messages = ArrayBuffer.empty[String]
-    def info(msg: String): Unit = messages.synchronized { messages += s"INFO: $msg" }
-    def warn(msg: String): Unit = messages.synchronized { messages += s"WARN: $msg" }
-    def error(msg: String): Unit = messages.synchronized { messages += s"ERROR: $msg" }
-    def debug(msg: String): Unit = messages.synchronized { messages += s"DEBUG: $msg" }
-    def trace(msg: String): Unit = messages.synchronized { messages += s"TRACE: $msg" }
+    def log(level: org.scalajs.logging.Level, message: => String): Unit = messages.synchronized {
+      messages += s"${level.toString.toUpperCase}: $message"
+    }
+    def log(level: org.scalajs.logging.Level, message: => String, throwable: Throwable): Unit = messages.synchronized {
+      messages += s"${level.toString.toUpperCase}: $message - ${throwable.getMessage}"
+    }
+    override def trace(t: => Throwable): Unit = ()
+    override def time(title: String, nanos: Long): Unit = ()
   }
 
   @Test

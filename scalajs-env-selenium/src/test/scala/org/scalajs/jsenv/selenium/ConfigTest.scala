@@ -1,8 +1,9 @@
 package org.scalajs.jsenv.selenium
 
-import org.junit.Test
-import org.junit.Assert._
 import java.nio.file.Paths
+
+import org.junit.Assert.*
+import org.junit.Test
 
 class ConfigTest {
 
@@ -105,49 +106,29 @@ class ConfigTest {
       moduleLoadWait = 45
     )
     
-    val biDiConfig = BiDiConfig(
-      forwardConsoleLogs = true,
-      failOnJavaScriptErrors = false,
-      logNetworkEvents = true,
-      logNavigationEvents = true,
-      logScriptEvents = false,
-      captureScriptMessages = true,
-      preloadScripts = Seq("function(){return 'ok';}")
-    )
-
     val config = SeleniumConfig(
       browser = browserConfig,
       moduleConfig = moduleConfig,
       timeoutConfig = timeoutConfig,
-      enableBiDi = true,
       enableDevTools = true,
-      biDiConfig = biDiConfig,
-      logLevel = LogLevel.Debug,
+      failOnJavaScriptErrors = false,
+      minLogLevel = org.scalajs.logging.Level.Debug,
       environmentVariables = Map("NODE_ENV" -> "test"),
       initScript = Some("console.log('init');"),
-      logger = Logger.Console
+      moduleLoadingStrategy = ModuleLoadStrategy.Manual,
+      logger = NoOpLogger
     )
     
     assertEquals("Browser config should match", browserConfig, config.browser)
     assertEquals("Module config should match", moduleConfig, config.moduleConfig)
     assertEquals("Timeout config should match", timeoutConfig, config.timeoutConfig)
-    assertTrue("Enable BiDi should be true", config.enableBiDi)
     assertTrue("Enable DevTools should be true", config.enableDevTools)
-    assertEquals("BiDi config should match", biDiConfig, config.biDiConfig)
-    assertEquals("Log level should match", LogLevel.Debug, config.logLevel)
+    assertFalse("Fail on JS errors should be false", config.failOnJavaScriptErrors)
+    assertEquals("Min log level should match", org.scalajs.logging.Level.Debug, config.minLogLevel)
     assertEquals("Environment variables should match", Map("NODE_ENV" -> "test"), config.environmentVariables)
     assertEquals("Init script should match", Some("console.log('init');"), config.initScript)
-    assertEquals("Logger should match", Logger.Console, config.logger)
-  }
-
-  @Test
-  def testLogLevelEnum(): Unit = {
-    // Test that all log levels are available
-    val levels = Seq(LogLevel.Off, LogLevel.Error, LogLevel.Warn, LogLevel.Info, LogLevel.Debug, LogLevel.Trace)
-    assertEquals("Should have 6 log levels", 6, levels.length)
-    
-    // Test that they are distinct
-    assertEquals("All log levels should be distinct", 6, levels.toSet.size)
+    assertEquals("Module loading strategy should match", ModuleLoadStrategy.Manual, config.moduleLoadingStrategy)
+    assertEquals("Logger should match", NoOpLogger, config.logger)
   }
 
   @Test

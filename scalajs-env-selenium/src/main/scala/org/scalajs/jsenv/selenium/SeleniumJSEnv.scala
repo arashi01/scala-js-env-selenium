@@ -1,6 +1,6 @@
 package org.scalajs.jsenv.selenium
 
-import org.scalajs.jsenv._
+import org.scalajs.jsenv.*
 
 final class SeleniumJSEnv(val config: SeleniumConfig) extends JSEnv with AutoCloseable {
   val name: String = s"SeleniumJSEnv(${config.browser.browser.name})"

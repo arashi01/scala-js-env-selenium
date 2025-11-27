@@ -1,8 +1,8 @@
 package org.scalajs.jsenv.selenium.plugin
 
-import sbt.util.Logger
-
 import scala.collection.mutable
+
+import sbt.util.Logger
 
 object TestUtilities {
 

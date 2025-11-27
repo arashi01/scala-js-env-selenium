@@ -1,5 +1,11 @@
 package org.scalajs.jsenv.selenium
 
+import java.nio.file.Path
+
+import scala.util.Try
+
+import org.scalajs.logging.Logger as JSLogger
+
 import org.openqa.selenium.*
 import org.openqa.selenium.chrome.*
 import org.openqa.selenium.chromium.ChromiumOptions
@@ -8,19 +14,29 @@ import org.openqa.selenium.firefox.*
 import org.openqa.selenium.remote.*
 import org.openqa.selenium.safari.*
 
-import java.nio.file.Path
-import scala.util.Try
-
 sealed abstract class Browser(val name: String) extends Product with Serializable {
-  def createDriver(config: BrowserConfig): WebDriver
+  /** Create a WebDriver instance for this browser.
+   *
+   * @param config Browser configuration including capabilities and driver setup
+   * @param logger Logger for diagnostic messages during driver creation
+   * @return Configured WebDriver instance
+   */
+  def createDriver(config: BrowserConfig, logger: JSLogger): WebDriver
+}
 
-  protected final def binaryFromDriver(config: BrowserConfig): Option[Path] =
+object Browser {
+  
+  // ========== Helper Methods for WebDriver Configuration ==========
+  
+  /** Extracts binary path from driver configuration if using custom driver. */
+  private def binaryFromDriver(config: BrowserConfig): Option[Path] =
     config.driverProvider match {
       case DriverProvider.Custom(_, binary) => binary
       case _ => None
     }
 
-  protected def configureProxy(options: MutableCapabilities, proxy: ProxyConfig): Unit = {
+  /** Configures Selenium proxy from ProxyConfig. */
+  private def configureProxy(options: MutableCapabilities, proxy: ProxyConfig): Unit = {
     val seleniumProxy = new Proxy()
     // Validate proxy type with a helpful error message
     val proxyType = Try {
@@ -39,65 +55,87 @@ sealed abstract class Browser(val name: String) extends Product with Serializabl
     options.setCapability("proxy", seleniumProxy)
   }
 
-  protected def configureDriverExecutable(propertyKey: String, config: BrowserConfig): Unit = {
+  /** Clears a system property, logging any failures as warnings.
+   *
+   * This is a best-effort operation. SecurityException may occur in sandboxed
+   * environments (e.g., applets, restrictive security managers). Failures are
+   * logged as warnings since the property is typically already cleared or irrelevant.
+   */
+  private def clearProperty(propertyKey: String, logger: JSLogger): Unit = {
+    Try(System.clearProperty(propertyKey)).recover {
+      case ex: SecurityException =>
+        logger.warn(s"Unable to clear system property '$propertyKey': ${ex.getMessage}")
+      case ex =>
+        logger.warn(s"Failed to clear system property '$propertyKey': ${ex.getClass.getSimpleName}: ${ex.getMessage}")
+    }
+  }
+
+  /** Configures driver executable path from configuration. */
+  private def configureDriverExecutable(propertyKey: String, config: BrowserConfig, logger: JSLogger): Unit = {
     config.driverProvider match {
-      case DriverProvider.Custom(driverPath, _) => System.setProperty(propertyKey, driverPath.toString)
+      case DriverProvider.Custom(driverPath, _) =>
+        System.setProperty(propertyKey, driverPath.toString)
+        logger.debug(s"Set driver executable property '$propertyKey' to: $driverPath")
       case DriverProvider.SeleniumManager =>
-        Try(System.clearProperty(propertyKey)) // Ignores SecurityException failures FIXME
+        clearProperty(propertyKey, logger)
+        logger.debug(s"Cleared driver executable property '$propertyKey' (using Selenium Manager)")
     }
   }
 
-  // Common helper methods for DevTools/BiDi capabilities
-  protected def setDevToolsAndBiDiCapabilities(options: MutableCapabilities, config: BrowserConfig): Unit = {
-    // DevTools and BiDi enablement (best-effort)
+  /** Sets DevTools capability on options (best-effort). */
+  private def setDevToolsCapability(options: MutableCapabilities, config: BrowserConfig, logger: JSLogger): Unit = {
     if (config.enableDevTools) {
-      Try(options.setCapability("se:cdp", true)) // Ignore failures FIXME
-    }
-    if (config.enableBiDi) {
-      Try(options.setCapability("webSocketUrl", true)) // Ignore failures FIXME
+      Try(options.setCapability("se:cdp", true)).recover {
+        case ex =>
+          logger.warn(s"Failed to enable DevTools capability: ${ex.getClass.getSimpleName}: ${ex.getMessage}")
+      }
     }
   }
 
-  protected def setWindowSize(driver: WebDriver, windowSize: Option[(Int, Int)]): Unit = {
+  /** Sets window size on driver (best-effort). */
+  private def setWindowSize(driver: WebDriver, windowSize: Option[(Int, Int)], logger: JSLogger): Unit = {
     windowSize.foreach { case (w, h) =>
-      Try(driver.manage().window().setSize(new Dimension(w, h))) // Ignore failures FIXME
+      // Best-effort window sizing: may fail on headless browsers or restrictive window managers
+      Try(driver.manage().window().setSize(new Dimension(w, h))).recover {
+        case ex =>
+          logger.warn(s"Failed to set window size to ${w}x${h}: ${ex.getClass.getSimpleName}: ${ex.getMessage}")
+      }
     }
   }
 
-  // Helper to create a driver and apply optional window sizing before returning it
-  protected def createDriverWithWindow[T <: WebDriver](mk: => T, windowSize: Option[(Int, Int)]): T = {
+  /** Helper to create a driver and apply optional window sizing before returning it. */
+  private def createDriverWithWindow[T <: WebDriver](mk: => T, windowSize: Option[(Int, Int)], logger: JSLogger): T = {
     val driver = mk
-    setWindowSize(driver, windowSize)
+    setWindowSize(driver, windowSize, logger)
     driver
   }
 
+  // ========== Chromium-Specific Configuration Methods ==========
+
   // Unified configuration for Chromium-based browsers (Chrome and Edge share the same base class)
-  protected def configureChromiumOptions[A <: ChromiumOptions[_]](options: ChromiumOptions[A], config: BrowserConfig): ChromiumOptions[A] = {
-    if (config.headless) options.addArguments("--headless=new", "--disable-gpu")
-    config.windowSize.foreach { case (w, h) => options.addArguments(s"--window-size=$w,$h") }
+  private def configureChromiumOptions(options: ChromiumOptions[_], config: BrowserConfig, logger: JSLogger): Unit = {
+    if (config.headless) {
+      logger.debug("Configuring Chromium browser in headless mode")
+      options.addArguments("--headless=new")
+    }
+    
+    logger.debug(s"Configuring Chromium browser: acceptInsecureCerts=${config.acceptInsecureCerts}, " +
+      s"pageLoadStrategy=${config.pageLoadStrategy}")
     options.setAcceptInsecureCerts(config.acceptInsecureCerts)
     options.setPageLoadStrategy(config.pageLoadStrategy.toSelenium)
-    config.capabilities.arguments.foreach(options.addArguments(_))
-
-    // Extensions
-    if (config.capabilities.extensions.nonEmpty) {
-      val exts = new java.util.ArrayList[java.io.File]()
-      config.capabilities.extensions.foreach(p => exts.add(p.toFile))
-      options.addExtensions(exts)
+    
+    if (config.capabilities.arguments.nonEmpty) {
+      logger.debug(s"Adding ${config.capabilities.arguments.size} custom arguments to Chromium browser: " +
+        s"${config.capabilities.arguments.mkString(", ")}")
+      config.capabilities.arguments.foreach(options.addArguments(_))
     }
 
-    // Preferences
-    if (config.capabilities.preferences.nonEmpty) {
-      options.setExperimentalOption("prefs", buildPrefs(config.capabilities.preferences))
-    }
-
-    // Mobile emulation
-    configureMobileEmulation(options, config.mobileEmulation)
-
-    // Proxy + DevTools/BiDi
-    config.proxy.foreach(configureProxy(options, _))
-    setDevToolsAndBiDiCapabilities(options, config)
-    options
+    val exclusions = Set(
+      "enable-logging",
+      "enable-automation"
+    )
+    logger.debug(s"Excluding Chromium switches: ${exclusions.mkString(", ")}")
+    options.setExperimentalOption("excludeSwitches", exclusions.toArray)
   }
 
   // Build a Java preferences map suitable for Chromium experimental option "prefs"
@@ -124,39 +162,76 @@ sealed abstract class Browser(val name: String) extends Product with Serializabl
         options.setExperimentalOption("mobileEmulation", devMetrics)
     }
   }
-}
 
-object Browser {
+  // ========== Browser Implementations ==========
+
   case object Chrome extends Browser("chrome") {
-    def createDriver(config: BrowserConfig): WebDriver = {
+    def createDriver(config: BrowserConfig, logger: JSLogger): WebDriver = {
+      logger.debug("Initialising Chrome WebDriver")
+      
       val options = new ChromeOptions()
-      binaryFromDriver(config).foreach(p => options.setBinary(p.toFile))
-      configureChromiumOptions(options, config)
-      configureDriverExecutable("webdriver.chrome.driver", config)
+      binaryFromDriver(config).foreach { p =>
+        logger.debug(s"Setting Chrome binary path: $p")
+        options.setBinary(p.toFile)
+      }
+      
+      config.proxy.foreach { p =>
+        logger.debug(s"Configuring proxy for Chrome: ${p.proxyType}")
+        configureProxy(options, p)
+      }
+      
+      setDevToolsCapability(options, config, logger)
+      configureChromiumOptions(options, config, logger)
+      configureDriverExecutable("webdriver.chrome.driver", config, logger)
 
-      createDriverWithWindow(new ChromeDriver(options), config.windowSize)
+      logger.debug("Creating Chrome driver instance")
+      createDriverWithWindow(new ChromeDriver(options), config.windowSize, logger)
     }
   }
 
   case object Firefox extends Browser("firefox") {
-    def createDriver(config: BrowserConfig): WebDriver = {
+    def createDriver(config: BrowserConfig, logger: JSLogger): WebDriver = {
+      logger.debug("Initialising Firefox WebDriver")
+      
       val options = new FirefoxOptions()
-      if (config.headless) options.addArguments("-headless")
-      binaryFromDriver(config).foreach(p => options.setBinary(p.toString))
+      if (config.headless) {
+        logger.debug("Configuring Firefox in headless mode")
+        options.addArguments("-headless")
+      }
+      
+      binaryFromDriver(config).foreach { p =>
+        logger.debug(s"Setting Firefox binary path: $p")
+        options.setBinary(p.toString)
+      }
+      
+      logger.debug(s"Configuring Firefox: acceptInsecureCerts=${config.acceptInsecureCerts}, " +
+        s"pageLoadStrategy=${config.pageLoadStrategy}")
       options.setAcceptInsecureCerts(config.acceptInsecureCerts)
       options.setPageLoadStrategy(config.pageLoadStrategy.toSelenium)
-      config.capabilities.arguments.foreach(options.addArguments(_))
-      config.proxy.foreach(configureProxy(options, _))
-      setDevToolsAndBiDiCapabilities(options, config)
+      
+      if (config.capabilities.arguments.nonEmpty) {
+        logger.debug(s"Adding ${config.capabilities.arguments.size} custom arguments to Firefox: " +
+          s"${config.capabilities.arguments.mkString(", ")}")
+        config.capabilities.arguments.foreach(options.addArguments(_))
+      }
+      
+      config.proxy.foreach { p =>
+        logger.debug(s"Configuring proxy for Firefox: ${p.proxyType}")
+        configureProxy(options, p)
+      }
+      
+      setDevToolsCapability(options, config, logger)
 
-      configureFirefoxProfile(options, config.capabilities.preferences)
-      configureDriverExecutable("webdriver.gecko.driver", config)
+      configureFirefoxProfile(options, config.capabilities.preferences, logger)
+      configureDriverExecutable("webdriver.gecko.driver", config, logger)
 
-      createDriverWithWindow(new FirefoxDriver(options), config.windowSize)
+      logger.debug("Creating Firefox driver instance")
+      createDriverWithWindow(new FirefoxDriver(options), config.windowSize, logger)
     }
 
-    private def configureFirefoxProfile(options: FirefoxOptions, preferences: Map[String, Any]): Unit = {
+    private def configureFirefoxProfile(options: FirefoxOptions, preferences: Map[String, Any], logger: JSLogger): Unit = {
       if (preferences.nonEmpty) {
+        logger.debug(s"Configuring Firefox profile with ${preferences.size} custom preferences")
         val profile = new FirefoxProfile()
         preferences.foreach {
           case (k, v: java.lang.Boolean) => profile.setPreference(k, v.booleanValue())
@@ -174,78 +249,120 @@ object Browser {
   }
 
   case object Edge extends Browser("edge") {
-    def createDriver(config: BrowserConfig): WebDriver = {
+    def createDriver(config: BrowserConfig, logger: JSLogger): WebDriver = {
+      logger.debug("Initialising Edge WebDriver")
+      
       val options = new EdgeOptions()
-      binaryFromDriver(config).foreach(p => options.setBinary(p.toFile))
-      configureChromiumOptions(options, config)
-      configureDriverExecutable("webdriver.edge.driver", config)
+      binaryFromDriver(config).foreach { p =>
+        logger.debug(s"Setting Edge binary path: $p")
+        options.setBinary(p.toFile)
+      }
+      
+      config.proxy.foreach { p =>
+        logger.debug(s"Configuring proxy for Edge: ${p.proxyType}")
+        configureProxy(options, p)
+      }
+      
+      setDevToolsCapability(options, config, logger)
+      configureChromiumOptions(options, config, logger)
+      configureDriverExecutable("webdriver.edge.driver", config, logger)
 
-      createDriverWithWindow(new EdgeDriver(options), config.windowSize)
+      logger.debug("Creating Edge driver instance")
+      createDriverWithWindow(new EdgeDriver(options), config.windowSize, logger)
     }
   }
 
   case object Safari extends Browser("safari") {
-    def createDriver(config: BrowserConfig): WebDriver = {
+    def createDriver(config: BrowserConfig, logger: JSLogger): WebDriver = {
+      logger.debug("Initialising Safari WebDriver")
+      
       val options = new SafariOptions()
+      logger.debug(s"Configuring Safari: acceptInsecureCerts=${config.acceptInsecureCerts}, " +
+        s"pageLoadStrategy=${config.pageLoadStrategy}")
       options.setAcceptInsecureCerts(config.acceptInsecureCerts)
       options.setPageLoadStrategy(config.pageLoadStrategy.toSelenium)
+      
+      logger.debug("Creating Safari driver instance")
       new SafariDriver(options)
     }
   }
 
   final case class Remote(url: java.net.URL) extends Browser("remote") {
-    def createDriver(config: BrowserConfig): WebDriver = {
+    def createDriver(config: BrowserConfig, logger: JSLogger): WebDriver = {
+      logger.debug(s"Initialising Remote WebDriver at: $url")
+      
       // Infer target browser name from capabilities.environment("browserName") with sensible default
       val browserName = config.capabilities.environment.getOrElse("browserName", "chrome").toLowerCase
+      logger.debug(s"Remote browser type: $browserName")
 
-      val options = createRemoteOptions(browserName, config)
+      val options = createRemoteOptions(browserName, config, logger)
 
       // Common capabilities for all remote browsers
+      logger.debug(s"Setting remote browser capability: browserName=$browserName")
       options.setCapability("browserName", browserName)
-      setDevToolsAndBiDiCapabilities(options, config)
-      config.proxy.foreach(p => configureProxy(options, p))
+      setDevToolsCapability(options, config, logger)
+      config.proxy.foreach { p =>
+        logger.debug(s"Configuring proxy for remote browser: ${p.proxyType}")
+        configureProxy(options, p)
+      }
 
+      logger.debug("Creating remote WebDriver instance")
       new RemoteWebDriver(url, options)
     }
 
-    private def createRemoteOptions(browserName: String, config: BrowserConfig): MutableCapabilities = {
+    private def createRemoteOptions(browserName: String, config: BrowserConfig, logger: JSLogger): MutableCapabilities = {
+      logger.debug(s"Creating remote options for browser: $browserName")
       browserName match {
         case "firefox" =>
-          createFirefoxOptions(config)
+          logger.debug("Using Firefox options for remote browser")
+          createFirefoxOptions(config, logger)
         case "edge" =>
-          createEdgeOptions(config)
+          logger.debug("Using Edge options for remote browser")
+          createEdgeOptions(config, logger)
         case "safari" =>
-          createSafariOptions(config)
+          logger.debug("Using Safari options for remote browser")
+          createSafariOptions(config, logger)
         case _ =>
-          createChromeOptions(config)
+          logger.debug("Using Chrome options for remote browser (default)")
+          createChromeOptions(config, logger)
       }
     }
 
-    private def createFirefoxOptions(config: BrowserConfig): FirefoxOptions = {
+    private def createFirefoxOptions(config: BrowserConfig, logger: JSLogger): FirefoxOptions = {
       val options = new FirefoxOptions()
-      if (config.headless) options.addArguments("-headless")
+      if (config.headless) {
+        logger.debug("Configuring remote Firefox in headless mode")
+        options.addArguments("-headless")
+      }
+      logger.debug(s"Configuring remote Firefox: acceptInsecureCerts=${config.acceptInsecureCerts}, " +
+        s"pageLoadStrategy=${config.pageLoadStrategy}")
       options.setAcceptInsecureCerts(config.acceptInsecureCerts)
       options.setPageLoadStrategy(config.pageLoadStrategy.toSelenium)
-      config.capabilities.arguments.foreach(options.addArguments(_))
+      if (config.capabilities.arguments.nonEmpty) {
+        logger.debug(s"Adding ${config.capabilities.arguments.size} custom arguments to remote Firefox")
+        config.capabilities.arguments.foreach(options.addArguments(_))
+      }
       options
     }
 
-    private def createEdgeOptions(config: BrowserConfig): EdgeOptions = {
+    private def createEdgeOptions(config: BrowserConfig, logger: JSLogger): EdgeOptions = {
       val options = new EdgeOptions()
-      configureChromiumOptions(options, config)
+      configureChromiumOptions(options, config, logger)
       options
     }
 
-    private def createSafariOptions(config: BrowserConfig): SafariOptions = {
+    private def createSafariOptions(config: BrowserConfig, logger: JSLogger): SafariOptions = {
       val options = new SafariOptions()
+      logger.debug(s"Configuring remote Safari: acceptInsecureCerts=${config.acceptInsecureCerts}, " +
+        s"pageLoadStrategy=${config.pageLoadStrategy}")
       options.setAcceptInsecureCerts(config.acceptInsecureCerts)
       options.setPageLoadStrategy(config.pageLoadStrategy.toSelenium)
       options
     }
 
-    private def createChromeOptions(config: BrowserConfig): ChromeOptions = {
+    private def createChromeOptions(config: BrowserConfig, logger: JSLogger): ChromeOptions = {
       val options = new ChromeOptions()
-      configureChromiumOptions(options, config)
+      configureChromiumOptions(options, config, logger)
       options
     }
 

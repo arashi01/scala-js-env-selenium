@@ -22,14 +22,7 @@ seleniumConfigInputs := SeleniumJSEnvPluginInternal.ConfigInputs(
   seleniumProxy.value,
   seleniumMobileEmulationPreset.value,
   seleniumEnableDevTools.value,
-  seleniumEnableBiDi.value,
-  seleniumForwardBrowserLogs.value,
-  seleniumFailOnBrowserErrors.value,
-  seleniumLogNetworkEvents.value,
-  seleniumLogNavigationEvents.value,
-  seleniumLogScriptEvents.value,
-  seleniumCaptureScriptMessages.value,
-  seleniumBiDiPreloadScripts.value,
+  seleniumFailOnJavaScriptErrors.value,
   seleniumWindowSize.value,
   seleniumTimeout.value
 )
