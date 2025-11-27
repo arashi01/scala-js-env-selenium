@@ -78,37 +78,18 @@ lazy val customConfig = (project in file("custom-config"))
   .settings(configHelperSettings)
 
 // Import for configuration testing
-import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginInternal
-import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginInternal.ConfigInputs
 import org.scalajs.jsenv.selenium.SeleniumConfig
 
 // Helper tasks for configuration verification
-val seleniumConfigInputs = taskKey[ConfigInputs]("Aggregate Selenium settings")
 val seleniumJSEnvConfig = taskKey[SeleniumConfig]("Materialize Selenium configuration")
 
 // Define helper tasks in a common settings seq
 lazy val configHelperSettings = Seq(
-  seleniumConfigInputs := SeleniumJSEnvPluginInternal.ConfigInputs(
-    seleniumBrowser.value,
-    seleniumHeadless.value,
-    seleniumDriverProvider.value,
-    seleniumModuleKind.value,
-    seleniumModuleLoadStrategy.value,
-    seleniumServer.value,
-    seleniumNodeModules.value,
-    seleniumImportMap.value,
-    seleniumPageLoadStrategy.value,
-    seleniumProxy.value,
-    seleniumMobileEmulationPreset.value,
-    seleniumEnableDevTools.value,
-    seleniumFailOnJavaScriptErrors.value,
-    seleniumWindowSize.value,
-    seleniumTimeout.value
-  ),
   seleniumJSEnvConfig := {
-    val log = streams.value.log
-    val inputs = seleniumConfigInputs.value
-    SeleniumJSEnvPluginInternal.buildConfig(inputs, log)
+    (Test / jsEnv).value match {
+      case seleniumEnv: org.scalajs.jsenv.selenium.SeleniumJSEnv => seleniumEnv.config
+      case other => sys.error(s"Expected SeleniumJSEnv, but got $other")
+    }
   }
 )
 

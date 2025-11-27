@@ -35,8 +35,8 @@ class MultiProjectNodeModulesTest {
       Files.writeString(projectUuid.resolve("index.js"), "export function v4() { return 'test'; }")
 
       // Test: project node_modules should be preferred over root
-      val projectImportMap = NodeModuleDiscovery.generateImportMap(Some(projectNodeModules.toFile), logger)
-      val rootImportMap = NodeModuleDiscovery.generateImportMap(Some(rootNodeModules.toFile), logger)
+      val projectImportMap = NodeModuleDiscovery.generateImportMap(List(projectNodeModules.toFile), logger)
+      val rootImportMap = NodeModuleDiscovery.generateImportMap(List(rootNodeModules.toFile), logger)
 
       // Project should have uuid but not lodash
       assertTrue("Project should have uuid in import map", projectImportMap.contains("uuid"))
@@ -90,7 +90,7 @@ class MultiProjectNodeModulesTest {
         """{"name": "@types/node", "version": "18.0.0", "main": "index.d.ts"}""")
       Files.writeString(typesNodeDir.resolve("index.d.ts"), "declare module 'node' {}")
 
-      val importMap = NodeModuleDiscovery.generateImportMap(Some(nodeModules.toFile), logger)
+      val importMap = NodeModuleDiscovery.generateImportMap(List(nodeModules.toFile), logger)
 
       // Check that paths use forward slashes and proper node_modules prefix
       val lodashPath = importMap.get("lodash")
@@ -130,11 +130,78 @@ class MultiProjectNodeModulesTest {
   }
 
   @Test
+  def testCombinedNodeModulesResolutionOrder(): Unit = {
+    val logger = new TestLogger
+    val tempDir = Files.createTempDirectory("node-modules-order-test")
+
+    try {
+      val rootNodeModules = tempDir.resolve("node_modules")
+      val projectDir = tempDir.resolve("sub-project")
+      val projectNodeModules = projectDir.resolve("node_modules")
+
+      val rootShared = rootNodeModules.resolve("shared-pkg")
+      val projectShared = projectNodeModules.resolve("shared-pkg")
+      val rootOnly = rootNodeModules.resolve("root-only")
+
+      Files.createDirectories(rootShared)
+      Files.createDirectories(projectShared)
+      Files.createDirectories(rootOnly)
+
+      // Root shared package references root-entry.js
+      Files.writeString(rootShared.resolve("package.json"),
+        """{"name":"shared-pkg","main":"./root-entry.js"}""")
+      Files.writeString(rootShared.resolve("root-entry.js"), "export const value = 'root';")
+
+      // Project shared package references project-entry.js (should win)
+      Files.writeString(projectShared.resolve("package.json"),
+        """{"name":"shared-pkg","main":"./project-entry.js"}""")
+      Files.writeString(projectShared.resolve("project-entry.js"), "export const value = 'project';")
+
+      // Root-only package exists only at root
+      Files.writeString(rootOnly.resolve("package.json"),
+        """{"name":"root-only","main":"./index.js"}""")
+      Files.writeString(rootOnly.resolve("index.js"), "export const value = 'root-only';")
+
+      val importMap = NodeModuleDiscovery.generateImportMap(
+        List(projectNodeModules.toFile, rootNodeModules.toFile),
+        logger
+      )
+
+      assertTrue("Combined import map should include shared package", importMap.contains("shared-pkg"))
+      assertEquals(
+        "Project node_modules should take precedence for shared packages",
+        "node_modules/shared-pkg/project-entry.js",
+        importMap("shared-pkg")
+      )
+
+      assertTrue("Root-only dependency should still be discovered", importMap.contains("root-only"))
+      assertEquals(
+        "Root-only dependency should point to root entry",
+        "node_modules/root-only/index.js",
+        importMap("root-only")
+      )
+    } finally {
+      def deleteRecursively(path: Path): Unit = {
+        if (Files.exists(path)) {
+          if (Files.isDirectory(path)) {
+            val stream = Files.list(path)
+            try stream.forEach(deleteRecursively)
+            finally stream.close()
+          }
+          Files.delete(path)
+        }
+      }
+
+      deleteRecursively(tempDir)
+    }
+  }
+
+  @Test
   def testNonExistentNodeModulesHandling(): Unit = {
     val logger = new TestLogger
     val nonExistentDir = new File("/path/that/does/not/exist/node_modules")
 
-    val importMap = NodeModuleDiscovery.generateImportMap(Some(nonExistentDir), logger)
+    val importMap = NodeModuleDiscovery.generateImportMap(List(nonExistentDir), logger)
 
     assertTrue("Non-existent node_modules should result in empty import map", importMap.isEmpty)
 
@@ -148,13 +215,13 @@ class MultiProjectNodeModulesTest {
   def testNoneNodeModulesHandling(): Unit = {
     val logger = new TestLogger
 
-    val importMap = NodeModuleDiscovery.generateImportMap(None, logger)
+    val importMap = NodeModuleDiscovery.generateImportMap(Nil, logger)
 
     assertTrue("None node_modules should result in empty import map", importMap.isEmpty)
 
     val debugMessages = logger.messages.filter(msg => msg.toLowerCase.contains("debug"))
     assertTrue("Should log debug message for None", debugMessages.nonEmpty)
-    assertTrue("Debug should mention no directory specified",
-      debugMessages.exists(_.contains("No node_modules directory specified")))
+    assertTrue("Debug should mention discovery failure",
+      debugMessages.exists(_.contains("No node_modules directories discovered")))
   }
 }

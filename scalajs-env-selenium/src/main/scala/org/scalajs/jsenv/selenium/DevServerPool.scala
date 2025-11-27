@@ -12,7 +12,7 @@ import org.scalajs.logging.Logger as JSLogger
 /** Thread-safe pool for managing shared DevServer instances across multiple test runs.
  *
  * Ensures that only one DevServer exists for a given configuration key
- * (outputPath, nodeModulesPath, port) and uses reference counting to manage lifecycle.
+ * (outputPath, nodeModulesPaths, port) and uses reference counting to manage lifecycle.
  * Servers are automatically cleaned up when their reference count reaches zero.
  */
 private[selenium] object DevServerPool {
@@ -20,7 +20,7 @@ private[selenium] object DevServerPool {
   /** Configuration key that uniquely identifies a server instance */
   private final case class ServerKey(
     outputPath: Path,
-    nodeModulesPath: Option[Path],
+    nodeModulesPaths: List[Path],
     port: Option[Int]
   )
 
@@ -52,6 +52,9 @@ private[selenium] object DevServerPool {
   // Register shutdown hook once
   Try(Runtime.getRuntime.addShutdownHook(shutdownHook))
 
+  private def normalizePath(path: Path): Path =
+    path.toAbsolutePath.normalize()
+
   /** Acquire a server handle with reference counting.
    *
    * If a server already exists for the given configuration, it is reused and its
@@ -60,19 +63,25 @@ private[selenium] object DevServerPool {
    * The returned handle must be closed when no longer needed to properly release
    * the reference and allow cleanup.
    *
-   * @param outputPath Root directory for serving files
-   * @param nodeModulesPath Optional node_modules directory
+  * @param outputPath Root directory for serving files
+  * @param nodeModulesPaths Ordered node_modules directories (nearest first)
    * @param port Optional specific port (None = random available port)
    * @param logger Logger for server messages
    * @return A handle that must be closed when done
    */
   def acquire(
     outputPath: Path,
-    nodeModulesPath: Option[Path],
+    nodeModulesPaths: List[Path],
     port: Option[Int],
     logger: JSLogger
   ): Handle = {
-    val key: ServerKey = ServerKey(outputPath, nodeModulesPath, port)
+    val normalizedOutput = normalizePath(outputPath)
+    val normalizedNodeModules = nodeModulesPaths.map(normalizePath)
+    val key: ServerKey = ServerKey(
+      normalizedOutput,
+      normalizedNodeModules,
+      port
+    )
 
     // Fast path - server already exists
     pool.get(key) match {
@@ -93,8 +102,9 @@ private[selenium] object DevServerPool {
 
             case None =>
               // Actually create the server
-              logger.debug(s"Creating new HTTP server: outputPath=$outputPath, nodeModules=${nodeModulesPath.fold("<none>")(_.toString)}, port=${port.fold("<random>")(_.toString)}")
-              val server = DevServer(outputPath, nodeModulesPath, port, logger)
+              val nodeModulesLog = if (normalizedNodeModules.isEmpty) "<none>" else normalizedNodeModules.map(_.toString).mkString(", ")
+              logger.debug(s"Creating new HTTP server: outputPath=$normalizedOutput, nodeModules=$nodeModulesLog, port=${port.fold("<random>")(_.toString)}")
+              val server = DevServer(normalizedOutput, normalizedNodeModules, port, logger)
               
               Try {
                 val actualPort = server.start()

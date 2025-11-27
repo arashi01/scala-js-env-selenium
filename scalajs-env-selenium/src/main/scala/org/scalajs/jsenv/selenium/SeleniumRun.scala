@@ -145,9 +145,11 @@ private object SeleniumRun {
       // Merge run-scoped aspects (env & logger) into a per-run effective config
       val mergedEnv = config.environmentVariables ++ runConfig.env // runConfig.env takes precedence
       val mergedLogger = mergeLoggers(config.logger, runConfig.logger)
+      val filteredLogger = FilteringLogger(mergedLogger, config.minLogLevel)
+      LoggingConfig.configureDependencyLogging(filteredLogger, config.httpLogLevel, config.seleniumLogLevel)
       val effectiveConfig = config.copy(
         environmentVariables = mergedEnv,
-        logger = mergedLogger
+        logger = filteredLogger
       )
       effectiveConfig.logger.debug(s"Using Selenium driver provider: ${effectiveConfig.browser.driverProvider}")
 
@@ -162,7 +164,7 @@ private object SeleniumRun {
 
           val handle = DevServerPool.acquire(
             outputDir,
-            effectiveConfig.moduleConfig.nodeModulesPath,
+            effectiveConfig.moduleConfig.nodeModulesPaths,
             port,
             effectiveConfig.logger
           )

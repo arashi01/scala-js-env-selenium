@@ -3,7 +3,7 @@
 // Tests: mobile emulation, page load strategies, proxy settings, timeout configs
 
 import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginImports.Selenium
-import org.scalajs.jsenv.selenium.plugin.{SeleniumJSEnvPlugin, SeleniumJSEnvPluginInternal}
+import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPlugin
 import org.scalajs.sbtplugin.ScalaJSPlugin
 import org.scalajs.sbtplugin.ScalaJSPlugin.autoImport._
 import org.scalajs.linker.interface.ModuleKind
@@ -27,7 +27,7 @@ lazy val commonSettings = Seq(
 
 // Root project aggregates all browser-specific feature tests
 lazy val root = (project in file("."))
-  .aggregate(pageload, proxy, timeouts)
+  .aggregate(pageload, timeouts)
   .settings(
     verifyConfig / aggregate := false,
     Test / test / aggregate := false
@@ -71,24 +71,6 @@ lazy val pageload = (project in file("pageload"))
       assert(config.browser.pageLoadStrategy == Selenium.PageLoadStrategy.Eager,
         s"Expected Eager page load strategy, got ${config.browser.pageLoadStrategy}")
       log.info("✓ Page load strategy configuration verified")
-    }
-  )
-
-// Proxy configuration test
-lazy val proxy = (project in file("proxy"))
-  .enablePlugins(ScalaJSPlugin, SeleniumJSEnvPlugin)
-  .settings(commonSettings)
-  .settings(
-    name := "proxy-test",
-    seleniumBrowser := Selenium.Browser.Chrome,
-    // Just verify we can configure proxy setting (actual proxy connection not required)
-    verifyConfig := {
-      val log = streams.value.log
-      val config = (Test / jsEnv).value.asInstanceOf[org.scalajs.jsenv.selenium.SeleniumJSEnv].config
-      // Just verify config loads successfully
-      assert(config.browser.browser == Selenium.Browser.Chrome,
-        s"Expected Chrome browser, got ${config.browser.browser}")
-      log.info("✓ Proxy configuration verified")
     }
   )
 

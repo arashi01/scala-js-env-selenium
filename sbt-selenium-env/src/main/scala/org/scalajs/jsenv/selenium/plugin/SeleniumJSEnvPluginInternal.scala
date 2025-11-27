@@ -1,6 +1,7 @@
 package org.scalajs.jsenv.selenium.plugin
 
 import java.io.File
+import java.util.logging.Level as JULLevel
 
 import org.scalajs.jsenv.selenium.*
 
@@ -20,7 +21,7 @@ object SeleniumJSEnvPluginInternal {
                                 moduleKind: ModuleKind,
                                 moduleLoadingStrategy: ModuleLoadStrategy,
                                 serverConfig: Server,
-                                nodeModules: Option[File],
+                                nodeModules: List[File],
                                 importMap: Map[String, String],
                                 pageLoadStrategy: PageLoadStrategy,
                                 proxy: Option[ProxyConfig],
@@ -28,7 +29,9 @@ object SeleniumJSEnvPluginInternal {
                                 enableDevTools: Boolean,
                                 failOnJavaScriptErrors: Boolean,
                                 windowSize: Option[(Int, Int)],
-                                timeoutConfig: TimeoutConfig)
+                                timeoutConfig: TimeoutConfig,
+                                httpLogLevel: JULLevel,
+                                seleniumLogLevel: JULLevel)
 
   /** Build a `SeleniumConfig` from the provided inputs. */
   def buildConfig(inputs: ConfigInputs, log: Logger): SeleniumConfig = {
@@ -55,12 +58,14 @@ object SeleniumJSEnvPluginInternal {
       moduleConfig = new ModuleConfig(
         moduleKind = inputs.moduleKind,
         moduleResolver = ModuleResolver(inputs.importMap),
-        nodeModulesPath = inputs.nodeModules.map(_.toPath),
+        nodeModulesPaths = inputs.nodeModules.map(_.toPath),
         serverConfig = inputs.serverConfig
       ),
       timeoutConfig = inputs.timeoutConfig,
       enableDevTools = enableDevTools,
       failOnJavaScriptErrors = inputs.failOnJavaScriptErrors,
+      httpLogLevel = inputs.httpLogLevel,
+      seleniumLogLevel = inputs.seleniumLogLevel,
       moduleLoadingStrategy = inputs.moduleLoadingStrategy,
       logger = jsLogger
     )

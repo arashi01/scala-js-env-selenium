@@ -17,6 +17,8 @@ import org.junit.Test
 
 class DevServerPoolTest {
 
+  private val EmptyNodeModules: List[Path] = List.empty
+
   private class TestLogger extends JSLogger {
     val messages = ArrayBuffer.empty[String]
     def log(level: org.scalajs.logging.Level, message: => String): Unit = messages.synchronized {
@@ -36,7 +38,7 @@ class DevServerPoolTest {
 
     try {
       // Acquire a server
-      val handle1 = DevServerPool.acquire(tempDir, None, None, logger)
+      val handle1 = DevServerPool.acquire(tempDir, EmptyNodeModules, None, logger)
       val port1 = handle1.port
 
       assertTrue("Port should be positive", port1 > 0)
@@ -66,11 +68,11 @@ class DevServerPoolTest {
 
     try {
       // Acquire first handle
-      val handle1 = DevServerPool.acquire(tempDir, None, None, logger)
+      val handle1 = DevServerPool.acquire(tempDir, EmptyNodeModules, None, logger)
       val port1 = handle1.port
 
       // Acquire second handle with same configuration
-      val handle2 = DevServerPool.acquire(tempDir, None, None, logger)
+      val handle2 = DevServerPool.acquire(tempDir, EmptyNodeModules, None, logger)
       val port2 = handle2.port
 
       // Should reuse the same server
@@ -108,8 +110,8 @@ class DevServerPoolTest {
 
     try {
       // Acquire servers with different configurations
-      val handle1 = DevServerPool.acquire(tempDir1, None, None, logger)
-      val handle2 = DevServerPool.acquire(tempDir2, None, None, logger)
+      val handle1 = DevServerPool.acquire(tempDir1, EmptyNodeModules, None, logger)
+      val handle2 = DevServerPool.acquire(tempDir2, EmptyNodeModules, None, logger)
 
       // Should create different servers
       assertNotEquals("Should use different ports", handle1.port, handle2.port)
@@ -142,7 +144,7 @@ class DevServerPoolTest {
     }
 
     try {
-      val handle = DevServerPool.acquire(tempDir, None, Some(availablePort), logger)
+      val handle = DevServerPool.acquire(tempDir, EmptyNodeModules, Some(availablePort), logger)
       assertEquals("Should use requested port", availablePort, handle.port)
       handle.close()
 
@@ -170,7 +172,7 @@ class DevServerPoolTest {
           def run(): Unit = {
             try {
               barrier.await() // Synchronize start
-              val handle = DevServerPool.acquire(tempDir, None, None, logger)
+              val handle = DevServerPool.acquire(tempDir, EmptyNodeModules, None, logger)
               handles.add(handle)
             } catch {
               case ex: Throwable => errors.add(ex)
@@ -217,7 +219,7 @@ class DevServerPoolTest {
     val logger = new TestLogger
 
     try {
-      val handle = DevServerPool.acquire(tempDir, None, None, logger)
+      val handle = DevServerPool.acquire(tempDir, EmptyNodeModules, None, logger)
       
       // Close multiple times should be safe
       handle.close()
@@ -240,8 +242,8 @@ class DevServerPoolTest {
     val logger = new TestLogger
 
     try {
-      val handle1 = DevServerPool.acquire(tempDir1, None, None, logger)
-      val handle2 = DevServerPool.acquire(tempDir2, None, None, logger)
+      val handle1 = DevServerPool.acquire(tempDir1, EmptyNodeModules, None, logger)
+      val handle2 = DevServerPool.acquire(tempDir2, EmptyNodeModules, None, logger)
 
       val statsBefore = DevServerPool.getPoolStats
       assertEquals("Should have 2 active servers", 2, statsBefore.activeServers)
@@ -270,7 +272,7 @@ class DevServerPoolTest {
     val logger = new TestLogger
 
     try {
-      val handle = DevServerPool.acquire(tempDir, None, None, logger)
+      val handle = DevServerPool.acquire(tempDir, EmptyNodeModules, None, logger)
       handle.close()
 
       try {
@@ -295,8 +297,8 @@ class DevServerPoolTest {
 
     try {
       // Same output dir, different node_modules -> different servers
-      val handle1 = DevServerPool.acquire(tempDir, Some(nodeModules1), None, logger)
-      val handle2 = DevServerPool.acquire(tempDir, Some(nodeModules2), None, logger)
+      val handle1 = DevServerPool.acquire(tempDir, List(nodeModules1), None, logger)
+      val handle2 = DevServerPool.acquire(tempDir, List(nodeModules2), None, logger)
 
       assertNotEquals("Should use different ports for different node_modules", handle1.port, handle2.port)
 

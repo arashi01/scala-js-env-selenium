@@ -5,6 +5,7 @@ import org.scalajs.jsenv.selenium
 import sbt.File
 import sbt.settingKey
 import sbt.taskKey
+import sbt.util.Level
 
 object SeleniumJSEnvPluginImports {
 
@@ -63,5 +64,7 @@ object SeleniumJSEnvPluginImports {
   )
   val seleniumWindowSize = settingKey[Option[(Int, Int)]]("Browser window size (width, height)")
   val seleniumTimeout = settingKey[Selenium.TimeoutConfig]("Timeout configuration applied to WebDriver and module loading (default: (30s, 30s, 'None', 30s))")
+  val seleniumHttpLogLevel = settingKey[Level.Value]("Minimum SBT log level forwarded from Undertow/XNIO/JBoss logging (default: Warn)")
+  val seleniumWebDriverLogLevel = settingKey[Level.Value]("Minimum SBT log level forwarded from Selenium WebDriver logging (default: Warn)")
 
 }

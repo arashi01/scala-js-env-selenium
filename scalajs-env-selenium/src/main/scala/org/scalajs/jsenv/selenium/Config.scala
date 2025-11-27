@@ -1,6 +1,7 @@
 package org.scalajs.jsenv.selenium
 
 import java.nio.file.Path
+import java.util.logging.Level as JULLevel
 
 import org.scalajs.logging.Level as JSLevel
 import org.scalajs.logging.Logger as JSLogger
@@ -174,12 +175,12 @@ object Server {
  *
  *  @param moduleKind        Mirrors the Scala.js linker output kind and controls script tags inside the Selenium runtime.
  *  @param moduleResolver    Import map resolver that rewrites specifiers relative to the active dev server.
- *  @param nodeModulesPath   Optional node_modules root passed to the dev-server pool for embedded servers.
+ *  @param nodeModulesPaths  Ordered node_modules roots passed to the dev-server pool for embedded servers.
  *  @param serverConfig      Embedded/external/disabled server strategy negotiated during Selenium runtime start-up.
  */
 final case class ModuleConfig(moduleKind: ModuleKind,
                               moduleResolver: ModuleResolver = ModuleResolver.empty,
-                              nodeModulesPath: Option[Path] = None,
+                              nodeModulesPaths: List[Path] = Nil,
                               serverConfig: Server = Server.default)
 
 /**
@@ -219,6 +220,8 @@ object TimeoutConfig {
  * @param enableDevTools        Mirrors [[BrowserConfig.enableDevTools]] at the top level for convenience.
  * @param failOnJavaScriptErrors When true (default) any captured JavaScript error aborts the run. When false the
  *                              errors are logged but execution continues (useful for exploratory debugging).
+ * @param httpLogLevel          Minimum JUL level forwarded from Undertow/XNIO/JBoss subsystems.
+ * @param seleniumLogLevel      Minimum JUL level forwarded from Selenium WebDriver subsystems.
  * @param minLogLevel           Minimum logging level for filtering. Messages below this level are suppressed.
  * @param environmentVariables  Key-value pairs exposed to user code via `window.__SCALAJS_ENV__` within
  *                              the generated HTML page. Merge precedence favours `RunConfig.env` during execution.
@@ -232,6 +235,8 @@ final case class SeleniumConfig(browser: BrowserConfig,
                                 timeoutConfig: TimeoutConfig,
                                 enableDevTools: Boolean = false,
                                 failOnJavaScriptErrors: Boolean = true,
+                                httpLogLevel: JULLevel = JULLevel.WARNING,
+                                seleniumLogLevel: JULLevel = JULLevel.WARNING,
                                 minLogLevel: JSLevel = JSLevel.Info,
                                 environmentVariables: Map[String, String] = Map.empty,
                                 initScript: Option[String] = None,

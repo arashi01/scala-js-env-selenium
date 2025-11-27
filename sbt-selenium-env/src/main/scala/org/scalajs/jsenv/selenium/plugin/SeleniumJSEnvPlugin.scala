@@ -1,5 +1,7 @@
 package org.scalajs.jsenv.selenium.plugin
 
+import java.util.logging.{Level as JULLevel}
+
 import org.scalajs.sbtplugin.ScalaJSPlugin
 import org.scalajs.sbtplugin.ScalaJSPlugin.autoImport.*
 
@@ -8,6 +10,8 @@ import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginImports.Selenium.*
 
 import sbt.*
 import sbt.Keys.*
+
+import scala.annotation.tailrec
 
 /** sbt plugin for the Selenium-based Scala.js environment. */
 object SeleniumJSEnvPlugin extends AutoPlugin {
@@ -28,8 +32,6 @@ object SeleniumJSEnvPlugin extends AutoPlugin {
     seleniumModuleKind := Selenium.ModuleKind.ESModule,
     seleniumModuleLoadStrategy := Selenium.ModuleLoadStrategy.Auto,
     seleniumServer := Selenium.Server.Embedded(None),
-
-    seleniumNodeModules := findNodeModulesInParents((ThisProject / baseDirectory).value, (LocalRootProject / baseDirectory).value),
     seleniumPageLoadStrategy := PageLoadStrategy.Normal,
     seleniumProxy := None,
     seleniumMobileEmulationPreset := None,
@@ -42,11 +44,15 @@ object SeleniumJSEnvPlugin extends AutoPlugin {
       implicitWait = None,
       moduleLoadWait = 30
     ),
+    seleniumHttpLogLevel := sbt.util.Level.Warn,
+    seleniumWebDriverLogLevel := sbt.util.Level.Warn,
 
     // Import map with automatic fallback to NodeModuleDiscovery
     seleniumImportMap := {
       val log = streams.value.log
-      val nodeModules = seleniumNodeModules.value
+      val projectBase = (ThisProject / baseDirectory).value
+      val rootBase = (LocalRootProject / baseDirectory).value
+      val nodeModules = collectNodeModules(projectBase, rootBase)
 
       // Default implementation: auto-discover from node_modules
       // Returns relative paths that will be resolved at runtime with correct server URL
@@ -55,6 +61,8 @@ object SeleniumJSEnvPlugin extends AutoPlugin {
   )
 
   private def configInputsTask(config: Configuration): Def.Initialize[Task[SeleniumJSEnvPluginInternal.ConfigInputs]] = Def.task {
+    val projectBase = (ThisProject / baseDirectory).value
+    val rootBase = (LocalRootProject / baseDirectory).value
     SeleniumJSEnvPluginInternal.ConfigInputs(
       browser = (config / seleniumBrowser).value,
       headless = (config / seleniumHeadless).value,
@@ -62,7 +70,7 @@ object SeleniumJSEnvPlugin extends AutoPlugin {
       moduleKind = (config / seleniumModuleKind).value,
       moduleLoadingStrategy = (config / seleniumModuleLoadStrategy).value,
       serverConfig = (config / seleniumServer).value,
-      nodeModules = (config / seleniumNodeModules).value,
+      nodeModules = collectNodeModules(projectBase, rootBase),
       importMap = (config / seleniumImportMap).value,
       pageLoadStrategy = (config / seleniumPageLoadStrategy).value,
       proxy = (config / seleniumProxy).value,
@@ -70,17 +78,36 @@ object SeleniumJSEnvPlugin extends AutoPlugin {
       enableDevTools = (config / seleniumEnableDevTools).value,
       failOnJavaScriptErrors = (config / seleniumFailOnJavaScriptErrors).value,
       windowSize = (config / seleniumWindowSize).value,
-      timeoutConfig = (config / seleniumTimeout).value
+      timeoutConfig = (config / seleniumTimeout).value,
+      httpLogLevel = toJulLevel((config / seleniumHttpLogLevel).value),
+      seleniumLogLevel = toJulLevel((config / seleniumWebDriverLogLevel).value)
     )
   }
 
-  private def findNodeModulesInParents(currentDir: File, rootDir: File): Option[File] = {
-    def traverse(dir: File): Stream[File] =
-      Option(dir).filter(_ != rootDir.getParentFile) match {
-        case Some(d) => (d / "node_modules") #:: traverse(d.getParentFile)
-        case None => Stream.empty
+  private def toJulLevel(level: sbt.util.Level.Value): JULLevel = level match {
+    case sbt.util.Level.Error => JULLevel.SEVERE
+    case sbt.util.Level.Warn => JULLevel.WARNING
+    case sbt.util.Level.Info => JULLevel.INFO
+    case sbt.util.Level.Debug => JULLevel.FINE
+  }
+
+  private def collectNodeModules(projectDir: File, rootDir: File): List[File] = {
+    val builder = List.newBuilder[File]
+    val rootCanonical = rootDir.getCanonicalFile
+
+    @tailrec
+    def loop(current: File): Unit = {
+      if (current != null) {
+        val canonicalCurrent = current.getCanonicalFile
+        val candidate = new File(canonicalCurrent, "node_modules")
+        if (candidate.isDirectory) builder += candidate
+
+        if (canonicalCurrent != rootCanonical) loop(canonicalCurrent.getParentFile)
       }
-    traverse(currentDir).find(_.exists)
+    }
+
+    loop(projectDir.getCanonicalFile)
+    builder.result()
   }
 
   def seleniumEnv(config: Configuration): Def.Initialize[Task[SeleniumJSEnv]] = Def.task {

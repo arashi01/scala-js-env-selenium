@@ -93,7 +93,7 @@ class SeleniumJSEnvIntegrationTest {
         ),
         moduleConfig = ModuleConfig(
           moduleKind = ModuleKind.ESModule,
-          nodeModulesPath = Some(nodeModules),
+          nodeModulesPaths = List(nodeModules),
           serverConfig = Server.Embedded(None)
         ),
         timeoutConfig = TimeoutConfig(

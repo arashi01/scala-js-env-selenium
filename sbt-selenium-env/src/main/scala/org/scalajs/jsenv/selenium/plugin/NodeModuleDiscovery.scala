@@ -132,43 +132,46 @@ object NodeModuleDiscovery {
 
   private val packageCache = mutable.Map.empty[Path, ResolvedPackage]
 
-  /** Generate an import map with relative paths resolved against the provided node_modules directory. */
-  def generateImportMap(nodeModulesPath: Option[File], log: Logger): Map[String, String] = {
-    nodeModulesPath match {
-      case Some(nodeModules) if nodeModules.exists() =>
+  /** Generate an import map with relative paths resolved against the provided node_modules directories. */
+  def generateImportMap(nodeModulesPaths: List[File], log: Logger): Map[String, String] = {
+    val (existing, missing) = nodeModulesPaths.partition(dir => dir.isDirectory)
+
+    missing.foreach { dir =>
+      log.warn(s"Node modules directory does not exist: ${dir.getAbsolutePath}")
+    }
+
+    if (existing.isEmpty) {
+      log.debug("No node_modules directories discovered")
+      Map.empty
+    } else {
+      val imports = mutable.LinkedHashMap.empty[String, String]
+
+      existing.foreach { nodeModules =>
         log.info(s"Scanning node_modules at: ${nodeModules.getAbsolutePath}")
         val rootPath = nodeModules.toPath
         val packages = discoverPackages(rootPath, log)
-        val imports = mutable.LinkedHashMap.empty[String, String]
 
         packages.foreach { pkg =>
-          // Main export - always use the resolved main file
-          imports(pkg.name) = pathToRelative(pkg.mainFile, rootPath)
+          val mainPath = pathToRelative(pkg.mainFile, rootPath)
+          imports.getOrElseUpdate(pkg.name, mainPath)
 
-          // Subpath exports with proper slash handling
           pkg.exports.foreach { case (subpath, target) =>
-            val key = if (subpath == ".") {
-              pkg.name // This would duplicate main, but we'll handle that
-            } else {
-              // Ensure proper slash between package name and subpath
-              val cleanSubpath = subpath.stripPrefix("./")
-              if (cleanSubpath.nonEmpty) s"${pkg.name}/$cleanSubpath" else pkg.name
-            }
-            // Only add if different from main entry
+            val key =
+              if (subpath == ".") pkg.name
+              else {
+                val cleanSubpath = subpath.stripPrefix("./")
+                if (cleanSubpath.nonEmpty) s"${pkg.name}/$cleanSubpath" else pkg.name
+              }
+
             val targetPath = pathToRelative(target, rootPath)
-            if (key != pkg.name || targetPath != imports.getOrElse(pkg.name, "")) {
+            if (!imports.contains(key)) {
               imports(key) = targetPath
             }
           }
         }
+      }
 
-        imports.toMap
-      case Some(nodeModules) =>
-        log.warn(s"Node modules directory does not exist: ${nodeModules.getAbsolutePath}")
-        Map.empty
-      case None =>
-        log.debug("No node_modules directory specified")
-        Map.empty
+      imports.toMap
     }
   }
 

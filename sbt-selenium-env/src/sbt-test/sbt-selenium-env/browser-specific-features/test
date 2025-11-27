@@ -9,10 +9,6 @@
 > pageload/verifyConfig
 > pageload/test
 
-# Verify proxy configuration
-#> proxy/verifyConfig
-#> proxy/test
-
 # Verify timeout configuration
 > timeouts/verifyConfig
 > timeouts/test

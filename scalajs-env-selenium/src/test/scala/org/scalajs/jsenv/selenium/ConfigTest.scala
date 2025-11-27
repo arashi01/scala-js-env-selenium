@@ -1,6 +1,7 @@
 package org.scalajs.jsenv.selenium
 
 import java.nio.file.Paths
+import java.util.logging.Level as JULLevel
 
 import org.junit.Assert.*
 import org.junit.Test
@@ -69,7 +70,7 @@ class ConfigTest {
     val config = ModuleConfig(moduleKind = ModuleKind.Script)
     
     assertEquals("Module kind should match", ModuleKind.Script, config.moduleKind)
-    assertEquals("Default node modules path should be None", None, config.nodeModulesPath)
+    assertEquals("Default node modules paths should be empty", Nil, config.nodeModulesPaths)
     assertEquals("Default module resolver should be empty", ModuleResolver.empty, config.moduleResolver)
     assertEquals("Default server config should be Embedded with default port", Server.Embedded(None), config.serverConfig)
   }
@@ -112,6 +113,8 @@ class ConfigTest {
       timeoutConfig = timeoutConfig,
       enableDevTools = true,
       failOnJavaScriptErrors = false,
+      httpLogLevel = JULLevel.FINE,
+      seleniumLogLevel = JULLevel.INFO,
       minLogLevel = org.scalajs.logging.Level.Debug,
       environmentVariables = Map("NODE_ENV" -> "test"),
       initScript = Some("console.log('init');"),
@@ -124,6 +127,8 @@ class ConfigTest {
     assertEquals("Timeout config should match", timeoutConfig, config.timeoutConfig)
     assertTrue("Enable DevTools should be true", config.enableDevTools)
     assertFalse("Fail on JS errors should be false", config.failOnJavaScriptErrors)
+    assertEquals("HTTP log level should match", JULLevel.FINE, config.httpLogLevel)
+    assertEquals("Selenium log level should match", JULLevel.INFO, config.seleniumLogLevel)
     assertEquals("Min log level should match", org.scalajs.logging.Level.Debug, config.minLogLevel)
     assertEquals("Environment variables should match", Map("NODE_ENV" -> "test"), config.environmentVariables)
     assertEquals("Init script should match", Some("console.log('init');"), config.initScript)

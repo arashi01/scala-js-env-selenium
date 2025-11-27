@@ -5,7 +5,8 @@ import scala.scalajs.js
 /**
  * JUnit tests for NodeModulesResolver production class.
  * Tests execute in real Chrome browser with multi-level node_modules resolution.
- * Verifies that nanoid npm package is resolved from project-a's local package.json.
+ * Verifies that nanoid resolves from the local node_modules directory while uuid
+ * is resolved from the root node_modules via automatic aggregation.
  */
 class NodeModulesResolverTest {
   
@@ -51,6 +52,34 @@ class NodeModulesResolverTest {
   }
   
   @Test
+  def testRootUUIDGeneration(): Unit = {
+    println("✓ Testing UUID generation via root node_modules")
+    
+    val resolver = new NodeModulesResolver()
+    val uuid = resolver.generateFallbackUUID()
+    
+    assertTrue("UUID should not be empty", uuid.nonEmpty)
+    assertTrue("UUID should be valid", resolver.validateUUID(uuid))
+    
+    println(s"✓ Root-level uuid resolved successfully: $uuid")
+  }
+  
+  @Test
+  def testRootUUIDUniqueness(): Unit = {
+    println("✓ Testing multiple UUIDs via root node_modules")
+    
+    val resolver = new NodeModulesResolver()
+    val first = resolver.generateFallbackUUID()
+    val second = resolver.generateFallbackUUID()
+    
+    assertTrue("First UUID should be valid", resolver.validateUUID(first))
+    assertTrue("Second UUID should be valid", resolver.validateUUID(second))
+    assertNotEquals("UUIDs should differ", first, second)
+    
+    println(s"✓ Unique UUIDs via root modules: $first / $second")
+  }
+  
+  @Test
   def testMultipleNanoidGeneration(): Unit = {
     println("✓ Testing multiple nanoid generation for uniqueness")
     
@@ -83,8 +112,10 @@ class NodeModulesResolverTest {
     // Verify nanoid import works in browser
     val resolver = new NodeModulesResolver()
     val id = resolver.generateNanoid()
+    val uuid = resolver.generateFallbackUUID()
     assertTrue("Nanoid should work in browser", id.nonEmpty)
+    assertTrue("UUID should resolve from root", resolver.validateUUID(uuid))
     
-    println("✓ Multi-level node_modules resolution verified in real browser")
+    println("✓ Multi-level node_modules resolution verified in real browser (local + root)")
   }
 }

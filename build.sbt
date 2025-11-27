@@ -4,7 +4,7 @@ inThisBuild(
     organization := "org.scala-js",
     scalaVersion := crossScalaVersions.value.head,
     crossScalaVersions := Seq("2.12.20", "2.13.17", "3.3.5"),
-    homepage := Some(url("http://scala-js.org/")),
+    homepage := Some(url("https://scala-js.org/")),
     licenses += ("BSD New", url("https://github.com/scala-js/scala-js-env-selenium/blob/main/LICENSE")),
     scmInfo := Some(ScmInfo(
       url("https://github.com/scala-js/scala-js-env-selenium"),
@@ -25,6 +25,7 @@ val dependencies = new {
   val `jsoniter-scala-core` = "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-core" % "2.38.3"
   val `jsoniter-scala-macros` = `jsoniter-scala-core`.withName("jsoniter-scala-macros")
   val `junit-interface` = "com.novocode" % "junit-interface" % "0.11"
+  val undertow = "io.undertow" % "undertow-core" % "2.3.20.Final"
 }
 
 val `scalajs-env-selenium`: Project =
@@ -38,6 +39,7 @@ val `scalajs-env-selenium`: Project =
         dependencies.`scala-collection-compat`,
         dependencies.`selenium-java`,
         dependencies.`scalajs-js-envs`,
+        dependencies.undertow,
         dependencies.`scalajs-js-envs-test-kit` % Test,
         dependencies.`junit-interface` % Test,
       )

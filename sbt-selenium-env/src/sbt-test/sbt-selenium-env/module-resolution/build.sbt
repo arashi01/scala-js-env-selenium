@@ -2,12 +2,13 @@
 // Consolidates: es-module-imports, jscom-roundtrip, multi-project-node-modules
 // Tests: ES module imports with package.json, JSCom roundtrip, automatic multi-level node_modules resolution
 
-import org.scalajs.jsenv.selenium.plugin.{SeleniumJSEnvPlugin, SeleniumJSEnvPluginInternal}
+import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPlugin
 import org.scalajs.jsenv.selenium.plugin.SeleniumJSEnvPluginImports.Selenium
 import org.scalajs.sbtplugin.ScalaJSPlugin
 import org.scalajs.sbtplugin.ScalaJSPlugin.autoImport._
 import org.scalajs.linker.interface.ModuleKind
 import org.scalajs.jsenv.{Input, RunConfig}
+import org.scalajs.jsenv.selenium.SeleniumConfig
 
 import scala.sys.process.Process
 import scala.concurrent.Await
@@ -19,8 +20,16 @@ ThisBuild / version := "0.1.0-SNAPSHOT"
 val npmInstall = taskKey[Unit]("Install npm dependencies")
 val verifyModuleResolution = taskKey[Unit]("Verify automatic node_modules resolution")
 val runSeleniumMain = taskKey[Unit]("Execute the Scala.js main via Selenium jsEnv")
-val seleniumConfigInputs = taskKey[SeleniumJSEnvPluginInternal.ConfigInputs]("Collect Selenium configuration inputs")
-val seleniumJSEnvConfig = taskKey[org.scalajs.jsenv.selenium.SeleniumConfig]("Materialize Selenium configuration")
+val seleniumJSEnvConfig = taskKey[SeleniumConfig]("Expose the Selenium config produced by the plugin")
+
+lazy val exposeSeleniumConfigSettings = Seq(
+  seleniumJSEnvConfig := {
+    (Test / jsEnv).value match {
+      case env: org.scalajs.jsenv.selenium.SeleniumJSEnv => env.config
+      case other => sys.error(s"Expected SeleniumJSEnv, but got $other")
+    }
+  }
+)
 
 lazy val commonSettings = Seq(
   libraryDependencies += "com.github.sbt" % "junit-interface" % "0.13.3" % Test,
@@ -29,7 +38,7 @@ lazy val commonSettings = Seq(
   seleniumHeadless := true,
   seleniumModuleKind := Selenium.ModuleKind.ESModule
   // NOTE: seleniumNodeModules is NOT set - testing AUTOMATIC resolution!
-)
+) ++ exposeSeleniumConfigSettings
 
 // Root project aggregates all subprojects
 lazy val root = (project in file("."))
@@ -74,42 +83,22 @@ lazy val esModules = (project in file("es-modules"))
       if (exit != 0) sys.error("npm install failed for es-modules")
       log.info("✓ npm install completed for es-modules")
     },
-    seleniumConfigInputs := SeleniumJSEnvPluginInternal.ConfigInputs(
-      seleniumBrowser.value,
-      seleniumHeadless.value,
-      seleniumDriverProvider.value,
-      seleniumModuleKind.value,
-      seleniumModuleLoadStrategy.value,
-      seleniumServer.value,
-      seleniumNodeModules.value,  // Should be None - automatic resolution
-      seleniumImportMap.value,
-      seleniumPageLoadStrategy.value,
-      seleniumProxy.value,
-      seleniumMobileEmulationPreset.value,
-      seleniumEnableDevTools.value,
-      seleniumFailOnJavaScriptErrors.value,
-      seleniumWindowSize.value,
-      seleniumTimeout.value
-    ),
-    seleniumJSEnvConfig := {
-      val log = streams.value.log
-      val inputs = seleniumConfigInputs.value
-      SeleniumJSEnvPluginInternal.buildConfig(inputs, log)
-    },
     verifyModuleResolution := {
       val log = streams.value.log
       val config = seleniumJSEnvConfig.value
-      val expected = (baseDirectory.value / "node_modules").toPath.toAbsolutePath
-      val actual = config.moduleConfig.nodeModulesPath
-        .getOrElse(sys.error("Node modules path missing"))
-        .toAbsolutePath
-      
-      assert(actual == expected, 
-        s"Expected local node_modules at $expected but found $actual")
-      if (!expected.toFile.exists()) 
-        sys.error(s"Local node_modules directory missing: $expected")
-      
-      log.info(s"✓ ES modules verified automatic resolution to: $actual")
+      val projectModules = (baseDirectory.value / "node_modules").toPath.toAbsolutePath
+      val rootModules = ((ThisBuild / baseDirectory).value / "node_modules").toPath.toAbsolutePath
+      val expected = List(projectModules, rootModules)
+      val actual = config.moduleConfig.nodeModulesPaths.map(_.toAbsolutePath)
+
+      assert(actual == expected,
+        s"Expected node_modules search order ${expected.mkString(" -> ")} but found ${actual.mkString(" -> ")}")
+      expected.foreach { path =>
+        if (!path.toFile.exists())
+          sys.error(s"Missing node_modules directory: $path")
+      }
+
+      log.info(s"✓ ES modules verified automatic resolution order: ${actual.mkString(" -> ")}")
     },
     runSeleniumMain := {
       val log = streams.value.log
@@ -134,29 +123,10 @@ lazy val jscom = (project in file("jscom"))
     seleniumBrowser := Selenium.Browser.Chrome,
     seleniumHeadless := true,
     seleniumModuleKind := Selenium.ModuleKind.Script,
-    seleniumServer :=  Selenium.Server.Disabled,  // JSCom doesn't need dev server
-    seleniumConfigInputs := SeleniumJSEnvPluginInternal.ConfigInputs(
-      seleniumBrowser.value,
-      seleniumHeadless.value,
-      seleniumDriverProvider.value,
-      seleniumModuleKind.value,
-      seleniumModuleLoadStrategy.value,
-      seleniumServer.value,
-      seleniumNodeModules.value,
-      seleniumImportMap.value,
-      seleniumPageLoadStrategy.value,
-      seleniumProxy.value,
-      seleniumMobileEmulationPreset.value,
-      seleniumEnableDevTools.value,
-      seleniumFailOnJavaScriptErrors.value,
-      seleniumWindowSize.value,
-      seleniumTimeout.value
-    ),
-    seleniumJSEnvConfig := {
-      val log = streams.value.log
-      val inputs = seleniumConfigInputs.value
-      SeleniumJSEnvPluginInternal.buildConfig(inputs, log)
-    },
+    seleniumServer :=  Selenium.Server.Disabled // JSCom doesn't need dev server
+  )
+  .settings(exposeSeleniumConfigSettings)
+  .settings(
     verifyModuleResolution := {
       val log = streams.value.log
       val config = seleniumJSEnvConfig.value
@@ -185,47 +155,29 @@ lazy val multiLevelA = (project in file("multi-level/project-a"))
     name := "multi-level-a",
     npmInstall := {
       val log = streams.value.log
+      (LocalRootProject / npmInstall).value
       log.info("Running npm install for project-a...")
       val exit = Process("npm install", baseDirectory.value).!
       if (exit != 0) sys.error("npm install failed for project-a")
       log.info("✓ npm install completed for project-a")
     },
-    seleniumConfigInputs := SeleniumJSEnvPluginInternal.ConfigInputs(
-      seleniumBrowser.value,
-      seleniumHeadless.value,
-      seleniumDriverProvider.value,
-      seleniumModuleKind.value,
-      seleniumModuleLoadStrategy.value,
-      seleniumServer.value,
-      seleniumNodeModules.value,  // Should be None - automatic resolution
-      seleniumImportMap.value,
-      seleniumPageLoadStrategy.value,
-      seleniumProxy.value,
-      seleniumMobileEmulationPreset.value,
-      seleniumEnableDevTools.value,
-      seleniumFailOnJavaScriptErrors.value,
-      seleniumWindowSize.value,
-      seleniumTimeout.value
-    ),
-    seleniumJSEnvConfig := {
-      val log = streams.value.log
-      val inputs = seleniumConfigInputs.value
-      SeleniumJSEnvPluginInternal.buildConfig(inputs, log)
-    },
     verifyModuleResolution := {
       val log = streams.value.log
+      (LocalRootProject / npmInstall).value
       val config = seleniumJSEnvConfig.value
-      val expected = (baseDirectory.value / "node_modules").toPath.toAbsolutePath
-      val actual = config.moduleConfig.nodeModulesPath
-        .getOrElse(sys.error("Node modules path missing"))
-        .toAbsolutePath
-      
+      val projectModules = (baseDirectory.value / "node_modules").toPath.toAbsolutePath
+      val rootModules = ((ThisBuild / baseDirectory).value / "node_modules").toPath.toAbsolutePath
+      val expected = List(projectModules, rootModules)
+      val actual = config.moduleConfig.nodeModulesPaths.map(_.toAbsolutePath)
+
       assert(actual == expected,
-        s"Expected local node_modules at $expected but found $actual")
-      if (!expected.toFile.exists())
-        sys.error(s"Local node_modules directory missing: $expected")
-      
-      log.info(s"✓ Project A verified automatic resolution to LOCAL: $actual")
+        s"Expected node_modules search order ${expected.mkString(" -> ")} but found ${actual.mkString(" -> ")}")
+      expected.foreach { path =>
+        if (!path.toFile.exists())
+          sys.error(s"Missing node_modules directory: $path")
+      }
+
+      log.info(s"✓ Project A verified ordered resolution to LOCAL then ROOT: ${actual.mkString(" -> ")}")
     },
     runSeleniumMain := {
       val log = streams.value.log
@@ -247,43 +199,22 @@ lazy val multiLevelB = (project in file("multi-level/project-b"))
   .settings(
     name := "multi-level-b",
     // NO npmInstall task - this project has NO package.json!
-    seleniumConfigInputs := SeleniumJSEnvPluginInternal.ConfigInputs(
-      seleniumBrowser.value,
-      seleniumHeadless.value,
-      seleniumDriverProvider.value,
-      seleniumModuleKind.value,
-      seleniumModuleLoadStrategy.value,
-      seleniumServer.value,
-      seleniumNodeModules.value,  // Should be None - automatic resolution
-      seleniumImportMap.value,
-      seleniumPageLoadStrategy.value,
-      seleniumProxy.value,
-      seleniumMobileEmulationPreset.value,
-      seleniumEnableDevTools.value,
-      seleniumFailOnJavaScriptErrors.value,
-      seleniumWindowSize.value,
-      seleniumTimeout.value
-    ),
-    seleniumJSEnvConfig := {
-      val log = streams.value.log
-      val inputs = seleniumConfigInputs.value
-      SeleniumJSEnvPluginInternal.buildConfig(inputs, log)
-    },
     verifyModuleResolution := {
       val log = streams.value.log
+      (LocalRootProject / npmInstall).value
       val config = seleniumJSEnvConfig.value
       val rootDir = (ThisBuild / baseDirectory).value
-      val expected = (rootDir / "node_modules").toPath.toAbsolutePath
-      val actual = config.moduleConfig.nodeModulesPath
-        .getOrElse(sys.error("Node modules path missing"))
-        .toAbsolutePath
-      
+      val expected = List((rootDir / "node_modules").toPath.toAbsolutePath)
+      val actual = config.moduleConfig.nodeModulesPaths.map(_.toAbsolutePath)
+
       assert(actual == expected,
-        s"Expected FALLBACK to root node_modules at $expected but found $actual")
-      if (!expected.toFile.exists())
-        sys.error(s"Root node_modules directory missing: $expected")
-      
-      log.info(s"✓ Project B verified automatic FALLBACK resolution to ROOT: $actual")
+        s"Expected fallback search order ${expected.mkString(" -> ")} but found ${actual.mkString(" -> ")}")
+      expected.foreach { path =>
+        if (!path.toFile.exists())
+          sys.error(s"Missing node_modules directory: $path")
+      }
+
+      log.info(s"✓ Project B verified fallback resolution list: ${actual.mkString(" -> ")}")
     },
     runSeleniumMain := {
       val log = streams.value.log

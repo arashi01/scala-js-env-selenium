@@ -18,13 +18,12 @@ import org.scalajs.logging.Logger as JSLogger
  * Note: `trace(Throwable)` delegates to `debug` with stack trace since
  * SBT's logger doesn't have a separate trace level.
  *
- * Implementation note: We only override `log` and `trace` because
- * `org.scalajs.logging.Logger` provides final convenience methods
- * (error, warn, info, debug) that delegate to `log`.
- *
  * @param sbtLogger The underlying SBT logger to delegate to.
  */
 final class SbtLoggerAdapter(sbtLogger: sbt.util.Logger) extends JSLogger {
+  // We only override `log` and `trace` because
+  // `org.scalajs.logging.Logger` provides final convenience methods
+  // (error, warn, info, debug) that delegate to `log`.
   
   override def trace(t: => Throwable): Unit = {
     // SBT doesn't have trace level, use debug with stack trace
